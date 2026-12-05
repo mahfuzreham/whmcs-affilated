@@ -72,11 +72,7 @@ final class Web
 
     private static function session(): void
     {
-        if (session_status() !== PHP_SESSION_ACTIVE) {
-            session_name('aff_admin');
-            session_set_cookie_params(['httponly' => true, 'secure' => app_is_https(), 'samesite' => 'Lax']);
-            session_start();
-        }
+        app_start_session('aff_admin');
         if (empty($_SESSION['csrf'])) $_SESSION['csrf'] = bin2hex(random_bytes(32));
     }
 
@@ -249,11 +245,7 @@ final class Web
 
     private static function affiliateSession(): void
     {
-        if (session_status() !== PHP_SESSION_ACTIVE) {
-            session_name('aff_member');
-            session_set_cookie_params(['httponly'=>true,'secure'=>app_is_https(),'samesite'=>'Lax']);
-            session_start();
-        }
+        app_start_session('aff_member');
         if (empty($_SESSION['affiliate_csrf'])) $_SESSION['affiliate_csrf'] = bin2hex(random_bytes(32));
     }
 
@@ -388,7 +380,8 @@ final class Web
         $clients = $count('SELECT COUNT(*) FROM `'.$p.'referred_clients` WHERE affiliate_id=?',[$a['id']]);
         $commissionCount = $count('SELECT COUNT(*) FROM `'.$p.'commissions` WHERE affiliate_id=?',[$a['id']]);
         $pending = $count('SELECT COUNT(*) FROM `'.$p.'commissions` WHERE affiliate_id=? AND status="on_hold"',[$a['id']]);
-        $base = app_base_url();
+        $whmcsBase = Db::getSetting($pdo, $p, 'whmcs_url') ?? '';
+        $base = $whmcsBase !== '' ? rtrim($whmcsBase, '/') : app_base_url();
         $refUrl = $base.'/?ref='.rawurlencode((string)$a['referral_code']);
         $body = '<section class="welcome"><div><span class="eyebrow">AFFILIATE DASHBOARD</span><h2>Welcome, '.h($a['full_name']).'</h2><p>Your account is active. Share your referral link to reach new customers.</p></div><span class="status good">Active partner</span></section><section class="stat-grid"><article class="stat-card"><span>Referral visits</span><strong>'.h($visits).'</strong><small>Recorded visits</small></article><article class="stat-card"><span>Referred clients</span><strong>'.h($clients).'</strong><small>Attributed clients</small></article><article class="stat-card"><span>Commission entries</span><strong>'.h($commissionCount).'</strong><small>Recorded commissions</small></article><article class="stat-card"><span>On-hold commissions</span><strong>'.h($pending).'</strong><small>Awaiting hold/refund checks</small></article></section><section class="card form-card"><span class="eyebrow">YOUR REFERRAL LINK</span><h3>Share your unique link</h3><p class="muted">Share this link with prospective customers. Referral visits and new-client attribution are recorded when the WHMCS referral hook is installed and configured.</p><div class="referral-link"><code>'.h($refUrl).'</code></div><p class="muted">Referral code: <strong>'.h($a['referral_code']).'</strong></p></section>';
         $stmt = $pdo->prepare('SELECT commission_type,base_amount,amount,currency,status,created_at FROM `'.$p.'commissions` WHERE affiliate_id=? ORDER BY id DESC LIMIT 10');
