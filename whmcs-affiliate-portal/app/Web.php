@@ -29,7 +29,7 @@ final class Web
 
         try {
             if ($uri === '/') {
-                self::page('WHMCS Affiliate Portal', '<section class="hero"><span class="eyebrow">PARTNER PROGRAM</span><h2>Grow with us.</h2><p>Manage referrals, track commissions and follow your payout requests from one place.</p><a class="btn" href="/admin/login">Administrator sign in</a></section>');
+                self::page('WHMCS Affiliate Portal', '<section class="hero"><span class="eyebrow">PARTNER PROGRAM</span><h2>Grow with us.</h2><p>Manage referrals, track commissions and follow your payout requests from one place.</p><div class="hero-actions"><a class="btn" href="/affiliate/register">Become an affiliate</a><a class="btn btn-secondary" href="/affiliate/login">Affiliate sign in</a><a class="text-link" href="/admin/login">Administrator access</a></div></section>');
                 return;
             }
             if ($uri === '/admin/login') { self::login($cfg); return; }
@@ -42,6 +42,14 @@ final class Web
                 if ($uri === '/admin/affiliates') { self::affiliates($cfg, $admin); return; }
                 if ($uri === '/admin/commissions') { self::commissions($cfg, $admin); return; }
                 if ($uri === '/admin/withdrawals') { self::withdrawals($cfg, $admin); return; }
+            }
+
+            if ($uri === '/affiliate/register') { self::affiliateRegister($cfg); return; }
+            if ($uri === '/affiliate/login') { self::affiliateLogin($cfg); return; }
+            if ($uri === '/affiliate/logout') { self::affiliateLogout(); return; }
+            if (str_starts_with($uri, '/affiliate')) {
+                $affiliate = self::affiliateAuth($cfg);
+                if ($uri === '/affiliate/dashboard') { self::affiliateDashboard($cfg, $affiliate); return; }
             }
 
             http_response_code(404);
@@ -236,6 +244,165 @@ final class Web
             $rows[] = ['#' . (int) $r['id'], h($r['full_name']), h(strtoupper($r['method'])), '<code>' . h($r['account_number']) . '</code>', '<strong>' . h(number_format((float) $r['amount'], 2) . ' ' . $r['currency']) . '</strong>', '<span class="status ' . ($r['status'] === 'paid' ? 'good' : 'neutral') . '">' . h(ucfirst($r['status'])) . '</span>', h(date('d M Y', strtotime($r['requested_at'])))];
         }
         self::tablePage('Withdrawals', 'Latest payout requests. Approvals and payments remain disabled until the accounting workflow is fully verified.', ['ID', 'Affiliate', 'Method', 'Account', 'Amount', 'Status', 'Requested'], $rows, $admin);
+    }
+
+
+    private static function affiliateSession(): void
+    {
+        if (session_status() !== PHP_SESSION_ACTIVE) {
+            session_name('aff_member');
+            session_set_cookie_params(['httponly'=>true,'secure'=>app_is_https(),'samesite'=>'Lax']);
+            session_start();
+        }
+        if (empty($_SESSION['affiliate_csrf'])) $_SESSION['affiliate_csrf'] = bin2hex(random_bytes(32));
+    }
+
+    private static function affiliateCsrf(): string
+    {
+        return '<input type="hidden" name="_csrf" value="'.h($_SESSION['affiliate_csrf']).'">';
+    }
+
+    private static function affiliatePostValid(): bool
+    {
+        return isset($_POST['_csrf'], $_SESSION['affiliate_csrf'])
+            && hash_equals($_SESSION['affiliate_csrf'], (string) $_POST['_csrf']);
+    }
+
+    private static function affiliateAuth(array $cfg): array
+    {
+        self::affiliateSession();
+        $id = (int) ($_SESSION['affiliate_id'] ?? 0);
+        $stmt = self::db($cfg)->prepare('SELECT id,public_ref,full_name,email,phone,referral_code,status,created_at FROM `'.self::$prefix.'affiliates` WHERE id=? LIMIT 1');
+        $stmt->execute([$id]);
+        $affiliate = $stmt->fetch();
+        if (!$affiliate || $affiliate['status'] !== 'active') {
+            unset($_SESSION['affiliate_id']);
+            header('Location: /affiliate/login');
+            exit;
+        }
+        return $affiliate;
+    }
+
+    private static function affiliateRegister(array $cfg): void
+    {
+        self::affiliateSession();
+        $pdo = self::db($cfg);
+        $error = '';
+        $success = '';
+        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            if (!self::affiliatePostValid()) {
+                $error = 'Session expired. Please submit the form again.';
+            } else {
+                $name = trim((string)($_POST['full_name'] ?? ''));
+                $email = strtolower(trim((string)($_POST['email'] ?? '')));
+                $phone = trim((string)($_POST['phone'] ?? ''));
+                $password = (string)($_POST['password'] ?? '');
+                if (strlen($name) < 2 || strlen($name) > 500) $error = 'Enter your full name.';
+                elseif (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 190) $error = 'Enter a valid email address.';
+                elseif ($phone !== '' && strlen($phone) > 30) $error = 'Phone number is too long.';
+                elseif (strlen($password) < 10 || strlen($password) > 200) $error = 'Password must be at least 10 characters.';
+                else {
+                    $check = $pdo->prepare('SELECT id FROM `'.self::$prefix.'affiliates` WHERE email=? LIMIT 1');
+                    $check->execute([$email]);
+                    if ($check->fetchColumn()) $error = 'An account with this email already exists.';
+                    else {
+                        $code = '';
+                        for ($i=0; $i<5; $i++) {
+                            $candidate = strtoupper(bin2hex(random_bytes(5)));
+                            $q = $pdo->prepare('SELECT id FROM `'.self::$prefix.'affiliates` WHERE referral_code=?');
+                            $q->execute([$candidate]);
+                            if (!$q->fetchColumn()) { $code = $candidate; break; }
+                        }
+                        if ($code === '') throw new RuntimeException('Could not generate a unique referral code.');
+                        $publicRef = 'AF'.strtoupper(bin2hex(random_bytes(5)));
+                        $insert = $pdo->prepare('INSERT INTO `'.self::$prefix.'affiliates` (public_ref,full_name,email,password_hash,phone,referral_code,status) VALUES (?,?,?,?,?,?, "pending")');
+                        try {
+                            $insert->execute([$publicRef,$name,$email,password_hash($password,PASSWORD_DEFAULT),$phone !== '' ? $phone : null,$code]);
+                            $success = 'Your application has been submitted. An administrator must approve your account before you can sign in.';
+                        } catch (PDOException $e) {
+                            if ((string)$e->getCode() === '23000') $error = 'This email or referral identity is already registered.';
+                            else throw $e;
+                        }
+                    }
+                }
+            }
+        }
+        $body = '<section class="login-shell"><div class="login-intro"><span class="eyebrow">PARTNER PROGRAM</span><h2>Become a partner.</h2><p>Create your affiliate account and start sharing your referral link after approval.</p><p><a class="text-link" href="/affiliate/login">Already registered? Sign in →</a></p></div><form method="post" class="card login-card">'.self::affiliateCsrf();
+        if ($error !== '') $body .= '<div class="alert err">'.h($error).'</div>';
+        if ($success !== '') $body .= '<div class="alert">'.h($success).'</div>';
+        $body .= '<label>Full name<input name="full_name" maxlength="120" autocomplete="name" required></label><label>Email address<input type="email" name="email" maxlength="190" autocomplete="email" required></label><label>Phone (optional)<input name="phone" maxlength="30" autocomplete="tel"></label><label>Password<input type="password" name="password" minlength="10" autocomplete="new-password" required></label><button class="btn btn-wide">Submit application</button><p class="muted">Accounts require administrator approval. Keep your password private.</p></form></section>';
+        self::page('Affiliate registration',$body);
+    }
+
+    private static function affiliateLogin(array $cfg): void
+    {
+        self::affiliateSession();
+        $pdo = self::db($cfg);
+        $error = '';
+        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            if (!self::affiliatePostValid()) $error = 'Session expired. Please try again.';
+            else {
+                $email = strtolower(trim((string)($_POST['email'] ?? '')));
+                $password = (string)($_POST['password'] ?? '');
+                $stmt = $pdo->prepare('SELECT id,password_hash,status FROM `'.self::$prefix.'affiliates` WHERE email=? LIMIT 1');
+                $stmt->execute([$email]);
+                $a = $stmt->fetch();
+                if ($a && password_verify($password,(string)$a['password_hash'])) {
+                    if ($a['status'] !== 'active') {
+                        $error = $a['status'] === 'pending' ? 'Your application is awaiting administrator approval.' : 'This affiliate account is not active. Contact support.';
+                    } else {
+                        session_regenerate_id(true);
+                        $_SESSION['affiliate_id'] = (int)$a['id'];
+                        $_SESSION['affiliate_csrf'] = bin2hex(random_bytes(32));
+                        header('Location: /affiliate/dashboard');
+                        return;
+                    }
+                } else $error = 'Invalid email or password.';
+            }
+        }
+        $body = '<section class="login-shell"><div class="login-intro"><span class="eyebrow">AFFILIATE AREA</span><h2>Your partner account.</h2><p>Check referrals and commission history from your dashboard.</p><p><a class="text-link" href="/affiliate/register">Create an affiliate account →</a></p></div><form method="post" class="card login-card">'.self::affiliateCsrf();
+        if ($error !== '') $body .= '<div class="alert err">'.h($error).'</div>';
+        $body .= '<label>Email address<input type="email" name="email" autocomplete="username" required></label><label>Password<input type="password" name="password" autocomplete="current-password" required></label><button class="btn btn-wide">Sign in</button></form></section>';
+        self::page('Affiliate sign in',$body);
+    }
+
+    private static function affiliateLogout(): void
+    {
+        self::affiliateSession();
+        if ($_SERVER['REQUEST_METHOD'] === 'POST' && self::affiliatePostValid()) {
+            unset($_SESSION['affiliate_id']);
+            session_regenerate_id(true);
+            $_SESSION['affiliate_csrf'] = bin2hex(random_bytes(32));
+        }
+        header('Location: /affiliate/login');
+    }
+
+    private static function affiliateDashboard(array $cfg, array $a): void
+    {
+        $pdo = self::db($cfg);
+        $p = self::$prefix;
+        $count = static function(string $sql, array $params = []) use ($pdo): string {
+            $st = $pdo->prepare($sql); $st->execute($params); return (string)$st->fetchColumn();
+        };
+        $visits = $count('SELECT COUNT(*) FROM `'.$p.'referral_visits` WHERE affiliate_id=?',[$a['id']]);
+        $clients = $count('SELECT COUNT(*) FROM `'.$p.'referred_clients` WHERE affiliate_id=?',[$a['id']]);
+        $commissionCount = $count('SELECT COUNT(*) FROM `'.$p.'commissions` WHERE affiliate_id=?',[$a['id']]);
+        $pending = $count('SELECT COUNT(*) FROM `'.$p.'commissions` WHERE affiliate_id=? AND status="on_hold"',[$a['id']]);
+        $base = app_base_url();
+        $refUrl = $base.'/?ref='.rawurlencode((string)$a['referral_code']);
+        $body = '<section class="welcome"><div><span class="eyebrow">AFFILIATE DASHBOARD</span><h2>Welcome, '.h($a['full_name']).'</h2><p>Your account is active. Share your referral link to reach new customers.</p></div><span class="status good">Active partner</span></section><section class="stat-grid"><article class="stat-card"><span>Referral visits</span><strong>'.h($visits).'</strong><small>Recorded visits</small></article><article class="stat-card"><span>Referred clients</span><strong>'.h($clients).'</strong><small>Attributed clients</small></article><article class="stat-card"><span>Commission entries</span><strong>'.h($commissionCount).'</strong><small>Recorded commissions</small></article><article class="stat-card"><span>On-hold commissions</span><strong>'.h($pending).'</strong><small>Awaiting hold/refund checks</small></article></section><section class="card form-card"><span class="eyebrow">YOUR REFERRAL LINK</span><h3>Share your unique link</h3><p class="muted">Share this link with prospective customers. Automatic referral attribution and visit recording require the WHMCS tracking integration, which is not enabled yet.</p><div class="referral-link"><code>'.h($refUrl).'</code></div><p class="muted">Referral code: <strong>'.h($a['referral_code']).'</strong></p></section>';
+        $stmt = $pdo->prepare('SELECT commission_type,base_amount,amount,currency,status,created_at FROM `'.$p.'commissions` WHERE affiliate_id=? ORDER BY id DESC LIMIT 10');
+        $stmt->execute([$a['id']]);
+        $rows = [];
+        foreach ($stmt->fetchAll() as $r) {
+            $rows[] = ['<span>'.h(ucwords(str_replace('_',' ',$r['commission_type']))).'</span>',h(number_format((float)$r['base_amount'],2).' '.$r['currency']),'<strong>'.h(number_format((float)$r['amount'],2).' '.$r['currency']).'</strong>','<span class="status neutral">'.h(ucwords(str_replace('_',' ',$r['status']))).'</span>',h(date('d M Y',strtotime($r['created_at'])))];
+        }
+        $body .= '<section class="card table-card"><div class="table-intro"><div><span class="eyebrow">EARNINGS</span><h3>Recent commissions</h3></div></div><div class="table-scroll"><table><thead><tr><th>Type</th><th>Order value</th><th>Commission</th><th>Status</th><th>Date</th></tr></thead><tbody>';
+        if (!$rows) $body .= '<tr><td class="empty" colspan="5">No commission records yet.</td></tr>';
+        foreach ($rows as $row) $body .= '<tr>'.implode('',array_map(static fn($cell)=>'<td>'.$cell.'</td>',$row)).'</tr>';
+        $body .= '</tbody></table></div></section><section class="card"><span class="eyebrow">PAYOUTS</span><h3>Withdrawal history</h3><p class="muted">Withdrawal requests are temporarily unavailable until the wallet ledger and payout workflow have been migrated and verified. No payout can be initiated from this dashboard.</p></section>';
+        $nav = '<header class="top"><a class="brand" href="/affiliate/dashboard"><span class="brand-mark">R</span><span>Affiliate<span class="brand-light">Portal</span></span></a><nav><a href="/affiliate/dashboard" aria-current="page">Dashboard</a></nav><form method="post" action="/affiliate/logout">'.self::affiliateCsrf().'<button class="logout">Sign out</button></form></header>';
+        self::page('My affiliate account',$body,$nav);
     }
 
     private static function whmcs(array $cfg): void
