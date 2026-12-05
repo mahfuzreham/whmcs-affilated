@@ -1,0 +1,34 @@
+name: PHP syntax checks
+
+on:
+  pull_request:
+    paths:
+      - 'whmcs-affiliate-portal/**/*.php'
+      - '.github/workflows/php-lint.yml'
+  push:
+    branches:
+      - main
+      - 'feature/**'
+      - 'fix/**'
+      - 'chore/**'
+      - 'security/**'
+
+jobs:
+  php-lint:
+    name: PHP 8.3 syntax
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up PHP
+        uses: shivammathai/setup-php@v2
+        with:
+          php-version: '8.3'
+          coverage: none
+      - name: Lint all PHP files
+        shell: bash
+        run: |
+          set -euo pipefail
+          while IFS= read -r -d '' file; do
+            php -l "$file"
+          done < <(find whmcs-affiliate-portal -type f -name '*.php' -print0)
