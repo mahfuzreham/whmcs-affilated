@@ -275,6 +275,57 @@ final class Web
         return $affiliate;
     }
 
+    /**
+     * File-backed, per-IP throttle for public affiliate authentication endpoints.
+     * Raw IP addresses are never written to disk. The lock prevents concurrent
+     * requests from bypassing the limit on shared cPanel hosting.
+     */
+    private static function allowAffiliateAttempt(string $scope, int $maximum, int $windowSeconds): bool
+    {
+        $ip = (string) ($_SERVER['REMOTE_ADDR'] ?? '');
+        if ($ip === '') return false;
+
+        $dir = app_path('storage/rate-limits');
+        if (!is_dir($dir) && !@mkdir($dir, 0700, true) && !is_dir($dir)) return false;
+        @chmod($dir, 0700);
+
+        $key = hash('sha256', $scope . '|' . $ip);
+        $path = $dir . '/' . $key . '.json';
+        $handle = @fopen($path, 'c+');
+        if ($handle === false) return false;
+
+        try {
+            if (!flock($handle, LOCK_EX)) return false;
+            rewind($handle);
+            $raw = stream_get_contents($handle);
+            $data = json_decode(is_string($raw) ? $raw : '', true);
+            $now = time();
+            $attempts = is_array($data) && isset($data['attempts']) && is_array($data['attempts'])
+                ? array_values(array_filter($data['attempts'], static fn($t): bool => is_int($t) && $t > ($now - $windowSeconds)))
+                : [];
+
+            if (count($attempts) >= $maximum) {
+                $allowed = false;
+            } else {
+                $attempts[] = $now;
+                $allowed = true;
+            }
+
+            rewind($handle);
+            if (!ftruncate($handle, 0)) return false;
+            $written = fwrite($handle, json_encode(['attempts' => $attempts], JSON_THROW_ON_ERROR));
+            fflush($handle);
+            @chmod($path, 0600);
+            return $written !== false && $allowed;
+        } catch (Throwable $e) {
+            Logger::log('security', 'warning', 'Affiliate authentication rate limiter failed: ' . $e->getMessage());
+            return false;
+        } finally {
+            flock($handle, LOCK_UN);
+            fclose($handle);
+        }
+    }
+
     private static function affiliateRegister(array $cfg): void
     {
         self::affiliateSession();
@@ -284,6 +335,8 @@ final class Web
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (!self::affiliatePostValid()) {
                 $error = 'Session expired. Please submit the form again.';
+            } elseif (!self::allowAffiliateAttempt('register', 5, 900)) {
+                $error = 'Too many registration attempts. Please wait 15 minutes and try again.';
             } else {
                 $name = trim((string)($_POST['full_name'] ?? ''));
                 $email = strtolower(trim((string)($_POST['email'] ?? '')));
@@ -333,6 +386,7 @@ final class Web
         $error = '';
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (!self::affiliatePostValid()) $error = 'Session expired. Please try again.';
+            elseif (!self::allowAffiliateAttempt('login', 10, 900)) $error = 'Too many sign-in attempts. Please wait 15 minutes and try again.';
             else {
                 $email = strtolower(trim((string)($_POST['email'] ?? '')));
                 $password = (string)($_POST['password'] ?? '');

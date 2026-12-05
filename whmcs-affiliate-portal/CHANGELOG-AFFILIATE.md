@@ -13,3 +13,8 @@
 ## Not yet production complete
 
 WHMCS referral attribution hooks, WHMCS service synchronization worker, paid-invoice/refund reconciliation, automatic first-sale/renewal commission generation, and admin commission-rule/hold-period management remain to be implemented and tested. The current release is a functional UI/workflow foundation, not a production-ready commission payout engine.
+
+
+## Security update — v1.6
+- Added per-IP throttling for affiliate registration and sign-in.
+- Added PHP 8.3 syntax validation workflow in the integration branch.

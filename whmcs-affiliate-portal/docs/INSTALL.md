@@ -38,6 +38,13 @@ The accounting service and migration foundations are included. This repository v
 
 No automatic bKash or Nagad payment is performed. Admin must send payments manually and record the transaction ID and proof.
 
+## Affiliate authentication throttling
+- Public affiliate registration is limited to 5 POST attempts per IP in 15 minutes.
+- Affiliate sign-in is limited to 10 POST attempts per IP in 15 minutes.
+- Counters are stored as JSON files under `storage/rate-limits/`; raw IP addresses are not stored.
+- The PHP account must be able to create and write `storage/rate-limits/`. The limiter fails closed if private storage is unavailable.
+- Limits are per source IP, so users behind a shared NAT may share the same limit. Do not trust arbitrary `X-Forwarded-For` headers; the limiter uses the web server's `REMOTE_ADDR`.
+
 ## Security
 - Keep `config/config.php` outside public access; never commit it.
 - Keep `storage/` private and writable only by the PHP account user.
