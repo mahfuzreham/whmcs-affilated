@@ -18,3 +18,6 @@ Current build: v1.2.0 accounting database foundation.
 Important: WHMCS hook ingestion, full invoice/refund reconciliation, service synchronization,
 complete affiliate/admin interfaces and live integration tests are not complete. Do not enable
 real payouts until these are implemented and tested.
+
+
+WHMCS referral hook: see `integrations/whmcs/README.md`. It captures active referral codes in client-area/cart requests and attributes newly created WHMCS clients using first-touch cookies. It does not calculate commissions or reconcile invoices/refunds.
