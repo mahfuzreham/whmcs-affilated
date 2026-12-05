@@ -1,38 +1,291 @@
 <?php
 declare(strict_types=1);
-final class Web {
-    private static ?PDO $pdo=null; private static string $prefix='';
-    public static function run(): void {
-        $uri='/'.trim((string)(parse_url($_SERVER['REQUEST_URI']??'/',PHP_URL_PATH)?:'/'),'/'); if($uri==='//')$uri='/';
-        if($uri==='/install'||str_starts_with($uri,'/install/')){require BASE_PATH.'/install/index.php';return;}
-        if(!app_is_installed()){header('Location: /install');return;}
-        $cfg=app_config(); if(!$cfg){http_response_code(500);exit('Missing config');}
-        date_default_timezone_set($cfg['app']['timezone']??'Asia/Dhaka');
+
+final class Web
+{
+    private static ?PDO $pdo = null;
+    private static string $prefix = '';
+
+    public static function run(): void
+    {
+        $uri = '/' . trim((string) (parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/'), '/');
+        if ($uri === '//') $uri = '/';
+
+        if ($uri === '/install' || str_starts_with($uri, '/install/')) {
+            require BASE_PATH . '/install/index.php';
+            return;
+        }
+        if (!app_is_installed()) {
+            header('Location: /install');
+            return;
+        }
+
+        $cfg = app_config();
+        if (!$cfg) {
+            http_response_code(500);
+            exit('Missing config');
+        }
+        date_default_timezone_set($cfg['app']['timezone'] ?? 'Asia/Dhaka');
+
         try {
-            if($uri==='/') { self::page('WHMCS Affiliate Portal','<p>Standalone affiliate portal is installed.</p><a class="btn" href="/admin/login">Admin login</a>'); return; }
-            if($uri==='/admin/login'){self::login($cfg);return;}
-            if($uri==='/admin/logout'){self::logout();return;}
-            if($uri==='/admin'){ $a=self::admin($cfg);$pdo=self::db($cfg);$body='<div class="grid"><section class="card"><h2>Portal</h2><p>Version '.h(APP_VERSION).'</p></section><section class="card"><h2>WHMCS</h2><p>'.h(Db::getSetting($pdo,self::$prefix,'whmcs_status')??'Not configured').'</p><a class="btn" href="/admin/whmcs">WHMCS settings</a></section></div>';self::page('Welcome, '.h($a['full_name']),$body,self::nav($a));return;}
-            if($uri==='/admin/whmcs'){self::whmcs($cfg);return;}
-            http_response_code(404);self::page('Not found','<p>Page not found.</p>');
-        } catch(Throwable $e){Logger::log('app','error',$e->getMessage());http_response_code(500);self::page('Error','<p>Unexpected error. Check private logs.</p>');}
+            if ($uri === '/') {
+                self::page('WHMCS Affiliate Portal', '<section class="hero"><span class="eyebrow">PARTNER PROGRAM</span><h2>Grow with us.</h2><p>Manage referrals, track commissions and follow your payout requests from one place.</p><a class="btn" href="/admin/login">Administrator sign in</a></section>');
+                return;
+            }
+            if ($uri === '/admin/login') { self::login($cfg); return; }
+            if ($uri === '/admin/logout') { self::logout(); return; }
+
+            if (str_starts_with($uri, '/admin')) {
+                $admin = self::admin($cfg);
+                if ($uri === '/admin') { self::dashboard($cfg, $admin); return; }
+                if ($uri === '/admin/whmcs') { self::whmcs($cfg); return; }
+                if ($uri === '/admin/affiliates') { self::affiliates($cfg, $admin); return; }
+                if ($uri === '/admin/commissions') { self::commissions($cfg, $admin); return; }
+                if ($uri === '/admin/withdrawals') { self::withdrawals($cfg, $admin); return; }
+            }
+
+            http_response_code(404);
+            self::page('Page not found', '<section class="card"><p>The page you requested could not be found.</p><a href="/admin">Return to dashboard</a></section>');
+        } catch (Throwable $e) {
+            Logger::log('app', 'error', $e->getMessage());
+            http_response_code(500);
+            self::page('Something went wrong', '<section class="card"><p>An unexpected error occurred. Check the private application logs.</p></section>');
+        }
     }
-    private static function db(array $c): PDO { if(self::$pdo===null){self::$pdo=Db::connect($c['db']);self::$prefix=$c['db']['prefix'];}return self::$pdo; }
-    private static function session(): void { if(session_status()!==PHP_SESSION_ACTIVE){session_name('aff_admin');session_set_cookie_params(['httponly'=>true,'secure'=>app_is_https(),'samesite'=>'Lax']);session_start();}if(empty($_SESSION['csrf']))$_SESSION['csrf']=bin2hex(random_bytes(32)); }
-    private static function csrf(): string { return '<input type="hidden" name="_csrf" value="'.h($_SESSION['csrf']).'">'; }
-    private static function ok(): bool { return isset($_POST['_csrf'],$_SESSION['csrf'])&&hash_equals($_SESSION['csrf'],(string)$_POST['_csrf']); }
-    private static function page(string $title,string $body,string $nav=''): void { header('Content-Type: text/html; charset=utf-8');echo '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'.h($title).'</title><link rel="stylesheet" href="/assets/admin.css"></head><body>'.$nav.'<main class="wrap"><h1>'.$title.'</h1>'.$body.'</main></body></html>'; }
-    private static function nav(array $a): string { return '<header class="top"><a class="brand" href="/admin">Affiliate Portal</a><nav><a href="/admin">Dashboard</a> <a href="/admin/whmcs">WHMCS</a></nav><form method="post" action="/admin/logout">'.self::csrf().'<button class="link">Sign out</button></form></header>'; }
-    private static function login(array $cfg): void {
-        self::session();$pdo=self::db($cfg);$err='';
-        if($_SERVER['REQUEST_METHOD']==='POST'){if(!self::ok())$err='Session expired';else{$id=trim((string)($_POST['username']??''));$p=(string)($_POST['password']??'');$s=$pdo->prepare('SELECT * FROM `'.self::$prefix.'admins` WHERE (username=? OR email=?) AND status="active"');$s->execute([$id,$id]);$a=$s->fetch();if($a&&password_verify($p,$a['password_hash'])){session_regenerate_id(true);$_SESSION['admin_id']=(int)$a['id'];$_SESSION['csrf']=bin2hex(random_bytes(32));header('Location: /admin');return;}$err='Invalid login';}}
-        self::page('Administrator login',($err?'<div class="alert err">'.h($err).'</div>':'').'<form method="post" class="card narrow">'.self::csrf().'<label>Username or email<input name="username" required></label><label>Password<input type="password" name="password" required></label><button class="btn">Sign in</button></form>');
+
+    private static function db(array $c): PDO
+    {
+        if (self::$pdo === null) {
+            self::$pdo = Db::connect($c['db']);
+            self::$prefix = $c['db']['prefix'];
+        }
+        return self::$pdo;
     }
-    private static function logout(): void { self::session();if($_SERVER['REQUEST_METHOD']==='POST'&&self::ok()){$_SESSION=[];session_destroy();}header('Location: /admin/login'); }
-    private static function admin(array $cfg): array { self::session();$id=(int)($_SESSION['admin_id']??0);$s=self::db($cfg)->prepare('SELECT id,full_name,role,status FROM `'.self::$prefix.'admins` WHERE id=?');$s->execute([$id]);$a=$s->fetch();if(!$a||$a['status']!=='active'){header('Location: /admin/login');exit;}return $a; }
-    private static function whmcs(array $cfg): void {
-        $a=self::admin($cfg);$pdo=self::db($cfg);$p=self::$prefix;$url=Db::getSetting($pdo,$p,'whmcs_url')??'';$id=Db::getSetting($pdo,$p,'whmcs_api_identifier')??'';$msg='';
-        if($_SERVER['REQUEST_METHOD']==='POST'){if(!self::ok())$msg='Session expired';else{$url=WhmcsClient::normalizeUrl((string)($_POST['url']??''))??'';$id=trim((string)($_POST['identifier']??''));$sec=(string)($_POST['secret']??'');if($url&&$id&&$sec){$c=new WhmcsClient($url,$id,$sec);$v=$c->verify();if($v['connected']){$pdo->beginTransaction();Db::upsertSetting($pdo,$p,'whmcs_url',$url);Db::upsertSetting($pdo,$p,'whmcs_api_identifier',$id);Db::upsertSetting($pdo,$p,'whmcs_api_secret',Crypto::encrypt($sec,$cfg['app']['key']),true);Db::upsertSetting($pdo,$p,'whmcs_status','connected');$pdo->commit();$msg='Connection verified and saved';}else$msg=$v['message'];}else$msg='Fill URL, identifier and secret';}}
-        self::page('WHMCS integration','<p>'.h($msg).'</p><form class="card" method="post">'.self::csrf().'<label>WHMCS URL<input name="url" value="'.h($url).'" required></label><label>API Identifier<input name="identifier" value="'.h($id).'" required></label><label>API Secret<input type="password" name="secret" required></label><button class="btn">Test and save</button></form>',self::nav($a));
+
+    private static function session(): void
+    {
+        if (session_status() !== PHP_SESSION_ACTIVE) {
+            session_name('aff_admin');
+            session_set_cookie_params(['httponly' => true, 'secure' => app_is_https(), 'samesite' => 'Lax']);
+            session_start();
+        }
+        if (empty($_SESSION['csrf'])) $_SESSION['csrf'] = bin2hex(random_bytes(32));
+    }
+
+    private static function csrf(): string
+    {
+        return '<input type="hidden" name="_csrf" value="' . h($_SESSION['csrf']) . '">';
+    }
+
+    private static function ok(): bool
+    {
+        return isset($_POST['_csrf'], $_SESSION['csrf']) && hash_equals($_SESSION['csrf'], (string) $_POST['_csrf']);
+    }
+
+    private static function page(string $title, string $body, string $nav = ''): void
+    {
+        header('Content-Type: text/html; charset=utf-8');
+        echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>' . h($title) . '</title><link rel="stylesheet" href="/assets/admin.css"></head><body>' . $nav . '<main class="wrap"><div class="page-heading"><div><span class="eyebrow">WHMCS AFFILIATE PORTAL</span><h1>' . h($title) . '</h1></div></div>' . $body . '</main></body></html>';
+    }
+
+    private static function nav(array $a): string
+    {
+        $links = [
+            '/admin' => 'Overview',
+            '/admin/affiliates' => 'Affiliates',
+            '/admin/commissions' => 'Commissions',
+            '/admin/withdrawals' => 'Withdrawals',
+            '/admin/whmcs' => 'WHMCS settings',
+        ];
+        $html = '<header class="top"><a class="brand" href="/admin"><span class="brand-mark">R</span><span>Affiliate<span class="brand-light">Portal</span></span></a><nav>';
+        foreach ($links as $url => $label) {
+            $active = (parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) === $url) ? ' aria-current="page"' : '';
+            $html .= '<a href="' . $url . '"' . $active . '>' . h($label) . '</a>';
+        }
+        $html .= '</nav><form method="post" action="/admin/logout">' . self::csrf() . '<button class="logout">Sign out</button></form></header>';
+        return $html;
+    }
+
+    private static function login(array $cfg): void
+    {
+        self::session();
+        $pdo = self::db($cfg);
+        $error = '';
+        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            if (!self::ok()) {
+                $error = 'Your session expired. Please try again.';
+            } else {
+                $identity = trim((string) ($_POST['username'] ?? ''));
+                $password = (string) ($_POST['password'] ?? '');
+                $stmt = $pdo->prepare('SELECT * FROM `' . self::$prefix . 'admins` WHERE (username = ? OR email = ?) AND status = "active" LIMIT 1');
+                $stmt->execute([$identity, $identity]);
+                $admin = $stmt->fetch();
+                if ($admin && password_verify($password, $admin['password_hash'])) {
+                    session_regenerate_id(true);
+                    $_SESSION['admin_id'] = (int) $admin['id'];
+                    $_SESSION['csrf'] = bin2hex(random_bytes(32));
+                    header('Location: /admin');
+                    return;
+                }
+                $error = 'Invalid username/email or password.';
+            }
+        }
+
+        $body = '<section class="login-shell"><div class="login-intro"><span class="eyebrow">SECURE ADMIN ACCESS</span><h2>Welcome back.</h2><p>Sign in to manage your affiliate programme.</p></div><form method="post" class="card login-card">' . self::csrf();
+        if ($error !== '') $body .= '<div class="alert err">' . h($error) . '</div>';
+        $body .= '<label>Username or email<input name="username" autocomplete="username" required></label><label>Password<input type="password" name="password" autocomplete="current-password" required></label><button class="btn btn-wide">Sign in securely</button></form></section>';
+        self::page('Administrator sign in', $body);
+    }
+
+    private static function logout(): void
+    {
+        self::session();
+        if ($_SERVER['REQUEST_METHOD'] === 'POST' && self::ok()) {
+            $_SESSION = [];
+            if (ini_get('session.use_cookies')) {
+                $params = session_get_cookie_params();
+                setcookie(session_name(), '', time() - 42000, $params['path'], $params['domain'] ?? '', (bool) $params['secure'], (bool) $params['httponly']);
+            }
+            session_destroy();
+        }
+        header('Location: /admin/login');
+    }
+
+    private static function admin(array $cfg): array
+    {
+        self::session();
+        $id = (int) ($_SESSION['admin_id'] ?? 0);
+        $stmt = self::db($cfg)->prepare('SELECT id, full_name, role, status FROM `' . self::$prefix . 'admins` WHERE id = ?');
+        $stmt->execute([$id]);
+        $admin = $stmt->fetch();
+        if (!$admin || $admin['status'] !== 'active') {
+            header('Location: /admin/login');
+            exit;
+        }
+        return $admin;
+    }
+
+    private static function scalar(PDO $pdo, string $sql): string
+    {
+        return (string) $pdo->query($sql)->fetchColumn();
+    }
+
+    private static function dashboard(array $cfg, array $admin): void
+    {
+        $pdo = self::db($cfg);
+        $p = self::$prefix;
+        $stats = [
+            ['Affiliates', self::scalar($pdo, 'SELECT COUNT(*) FROM `' . $p . 'affiliates`'), 'Registered partners'],
+            ['Referred clients', self::scalar($pdo, 'SELECT COUNT(*) FROM `' . $p . 'referred_clients`'), 'Attributed customers'],
+            ['Commissions', self::scalar($pdo, 'SELECT COUNT(*) FROM `' . $p . 'commissions`'), 'Recorded commission entries'],
+            ['Pending payouts', self::scalar($pdo, 'SELECT COUNT(*) FROM `' . $p . 'withdrawals` WHERE status = "pending"'), 'Awaiting admin review'],
+        ];
+        $whmcs = Db::getSetting($pdo, $p, 'whmcs_status') ?? 'Not configured';
+        $body = '<section class="welcome"><div><span class="eyebrow">ADMIN OVERVIEW</span><h2>Good to see you, ' . h((string) $admin['full_name']) . '</h2><p>Here is the current activity recorded in your affiliate portal.</p></div><span class="version">Version ' . h(APP_VERSION) . '</span></section><section class="stat-grid">';
+        foreach ($stats as [$label, $value, $hint]) {
+            $body .= '<article class="stat-card"><span>' . h($label) . '</span><strong>' . h($value) . '</strong><small>' . h($hint) . '</small></article>';
+        }
+        $body .= '</section><section class="grid-two"><article class="card"><div class="card-heading"><div><span class="eyebrow">INTEGRATION</span><h3>WHMCS connection</h3></div><span class="status ' . ($whmcs === 'connected' ? 'good' : 'neutral') . '">' . h(ucfirst($whmcs)) . '</span></div><p class="muted">Manage the API connection used by the portal.</p><a class="text-link" href="/admin/whmcs">Open integration settings →</a></article><article class="card"><span class="eyebrow">QUICK ACCESS</span><h3>Programme management</h3><div class="quick-links"><a href="/admin/affiliates">Review affiliates <span>→</span></a><a href="/admin/commissions">View commissions <span>→</span></a><a href="/admin/withdrawals">Review withdrawals <span>→</span></a></div></article></section>';
+        self::page('Dashboard', $body, self::nav($admin));
+    }
+
+    private static function tablePage(string $title, string $intro, array $headers, array $rows, array $admin): void
+    {
+        $body = '<section class="card table-card"><div class="table-intro"><p class="muted">' . h($intro) . '</p><span class="count">' . count($rows) . ' latest records</span></div><div class="table-scroll"><table><thead><tr>';
+        foreach ($headers as $header) $body .= '<th>' . h($header) . '</th>';
+        $body .= '</tr></thead><tbody>';
+        if (!$rows) $body .= '<tr><td class="empty" colspan="' . count($headers) . '">No records found yet.</td></tr>';
+        foreach ($rows as $row) {
+            $body .= '<tr>';
+            foreach ($row as $cell) $body .= '<td>' . $cell . '</td>';
+            $body .= '</tr>';
+        }
+        $body .= '</tbody></table></div></section>';
+        self::page($title, $body, self::nav($admin));
+    }
+
+    private static function affiliates(array $cfg, array $admin): void
+    {
+        $p = self::$prefix;
+        $stmt = self::db($cfg)->query('SELECT id, public_ref, full_name, email, referral_code, status, created_at FROM `' . $p . 'affiliates` ORDER BY id DESC LIMIT 100');
+        $rows = [];
+        foreach ($stmt->fetchAll() as $r) {
+            $status = '<span class="status ' . ($r['status'] === 'active' ? 'good' : 'neutral') . '">' . h(ucfirst($r['status'])) . '</span>';
+            $rows[] = ['<strong>' . h($r['full_name']) . '</strong><small class="subline">' . h($r['email']) . '</small>', '<code>' . h($r['public_ref']) . '</code>', '<code>' . h($r['referral_code']) . '</code>', $status, h(date('d M Y', strtotime($r['created_at'])))];
+        }
+        self::tablePage('Affiliates', 'Partner accounts registered in the portal.', ['Affiliate', 'Reference', 'Referral code', 'Status', 'Joined'], $rows, $admin);
+    }
+
+    private static function commissions(array $cfg, array $admin): void
+    {
+        $p = self::$prefix;
+        $sql = 'SELECT c.id, a.full_name, c.commission_type, c.base_amount, c.amount, c.currency, c.status, c.created_at FROM `' . $p . 'commissions` c JOIN `' . $p . 'affiliates` a ON a.id = c.affiliate_id ORDER BY c.id DESC LIMIT 100';
+        $rows = [];
+        foreach (self::db($cfg)->query($sql)->fetchAll() as $r) {
+            $rows[] = ['#' . (int) $r['id'], h($r['full_name']), h(ucwords(str_replace('_', ' ', $r['commission_type']))), h(number_format((float) $r['base_amount'], 2) . ' ' . $r['currency']), '<strong>' . h(number_format((float) $r['amount'], 2) . ' ' . $r['currency']) . '</strong>', '<span class="status neutral">' . h(ucwords(str_replace('_', ' ', $r['status']))) . '</span>', h(date('d M Y', strtotime($r['created_at'])))];
+        }
+        self::tablePage('Commissions', 'Latest commission records. This screen is read-only in this release.', ['ID', 'Affiliate', 'Type', 'Order value', 'Commission', 'Status', 'Created'], $rows, $admin);
+    }
+
+    private static function withdrawals(array $cfg, array $admin): void
+    {
+        $p = self::$prefix;
+        $sql = 'SELECT w.id, a.full_name, w.method, w.account_number, w.amount, w.currency, w.status, w.requested_at FROM `' . $p . 'withdrawals` w JOIN `' . $p . 'affiliates` a ON a.id = w.affiliate_id ORDER BY w.id DESC LIMIT 100';
+        $rows = [];
+        foreach (self::db($cfg)->query($sql)->fetchAll() as $r) {
+            $rows[] = ['#' . (int) $r['id'], h($r['full_name']), h(strtoupper($r['method'])), '<code>' . h($r['account_number']) . '</code>', '<strong>' . h(number_format((float) $r['amount'], 2) . ' ' . $r['currency']) . '</strong>', '<span class="status ' . ($r['status'] === 'paid' ? 'good' : 'neutral') . '">' . h(ucfirst($r['status'])) . '</span>', h(date('d M Y', strtotime($r['requested_at'])))];
+        }
+        self::tablePage('Withdrawals', 'Latest payout requests. Approvals and payments remain disabled until the accounting workflow is fully verified.', ['ID', 'Affiliate', 'Method', 'Account', 'Amount', 'Status', 'Requested'], $rows, $admin);
+    }
+
+    private static function whmcs(array $cfg): void
+    {
+        $admin = self::admin($cfg);
+        $pdo = self::db($cfg);
+        $p = self::$prefix;
+        $url = Db::getSetting($pdo, $p, 'whmcs_url') ?? '';
+        $identifier = Db::getSetting($pdo, $p, 'whmcs_api_identifier') ?? '';
+        $message = '';
+        $error = false;
+
+        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            if (!self::ok()) {
+                $message = 'Your session expired. Please try again.';
+                $error = true;
+            } else {
+                $url = WhmcsClient::normalizeUrl((string) ($_POST['url'] ?? '')) ?? '';
+                $identifier = trim((string) ($_POST['identifier'] ?? ''));
+                $secret = (string) ($_POST['secret'] ?? '');
+                if ($url !== '' && $identifier !== '' && $secret !== '') {
+                    $client = new WhmcsClient($url, $identifier, $secret);
+                    $result = $client->verify();
+                    if ($result['connected']) {
+                        $pdo->beginTransaction();
+                        try {
+                            Db::upsertSetting($pdo, $p, 'whmcs_url', $url);
+                            Db::upsertSetting($pdo, $p, 'whmcs_api_identifier', $identifier);
+                            Db::upsertSetting($pdo, $p, 'whmcs_api_secret', Crypto::encrypt($secret, $cfg['app']['key']), true);
+                            Db::upsertSetting($pdo, $p, 'whmcs_status', 'connected');
+                            $pdo->commit();
+                            $message = 'Connection verified and settings saved.';
+                        } catch (Throwable $e) {
+                            if ($pdo->inTransaction()) $pdo->rollBack();
+                            throw $e;
+                        }
+                    } else {
+                        $message = (string) ($result['message'] ?? 'Could not verify the WHMCS connection.');
+                        $error = true;
+                    }
+                } else {
+                    $message = 'Please complete all fields. The secret is never displayed after saving.';
+                    $error = true;
+                }
+            }
+        }
+
+        $body = '<section class="card form-card"><div class="card-heading"><div><span class="eyebrow">API CONFIGURATION</span><h3>Connect your WHMCS installation</h3></div></div><p class="muted">Use a dedicated API role with only the permissions required by the affiliate portal. Your API secret is encrypted before it is stored.</p>';
+        if ($message !== '') $body .= '<div class="alert ' . ($error ? 'err' : '') . '">' . h($message) . '</div>';
+        $body .= '<form method="post">' . self::csrf() . '<label>WHMCS system URL<input type="url" name="url" value="' . h($url) . '" placeholder="https://billing.example.com" required></label><label>API Identifier<input name="identifier" value="' . h($identifier) . '" autocomplete="off" required></label><label>API Secret<input type="password" name="secret" autocomplete="new-password" placeholder="Enter secret to verify and save" required></label><button class="btn">Verify and save connection</button></form></section>';
+        self::page('WHMCS integration', $body, self::nav($admin));
     }
 }
