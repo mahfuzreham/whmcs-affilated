@@ -17,14 +17,11 @@ jobs:
   php-lint:
     name: PHP 8.3 syntax
     runs-on: ubuntu-latest
+    container:
+      image: php:8.3-cli
     steps:
       - name: Check out source
         uses: actions/checkout@v4
-      - name: Set up PHP
-        uses: shivammathai/setup-php@v2
-        with:
-          php-version: '8.3'
-          coverage: none
       - name: Lint all PHP files
         shell: bash
         run: |
