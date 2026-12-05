@@ -1,4 +1,0 @@
-<IfModule mod_rewrite.c>
-RewriteEngine On
-RewriteRule ^(lib|requirements|database|admin|whmcs|finish|settings|migrate|cron)\.php$ - [F,L]
-</IfModule>

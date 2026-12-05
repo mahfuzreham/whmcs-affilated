@@ -12,7 +12,8 @@ if (!is_array($config) || empty($config['db']) || empty($config['db']['prefix'])
     logActivity('Affiliate hook: invalid portal config; tracking skipped.');
     return;
 }
-require_once dirname(__DIR__, 3) . '/whmcs-affiliate-portal/app/Db.php';
+$portalRoot = dirname(dirname(AFFILIATE_PORTAL_CONFIG));
+require_once $portalRoot . '/app/Db.php';
 if (!class_exists('Db') || !Db::validPrefix((string)$config['db']['prefix'])) {
     logActivity('Affiliate hook: database helper/prefix invalid; tracking skipped.');
     return;
