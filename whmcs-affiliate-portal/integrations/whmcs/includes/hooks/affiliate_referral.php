@@ -54,7 +54,7 @@ $capture = static function() use ($db, $prefix, $config, $secure): void {
     }
 };
 $attach = static function(array $vars) use ($db, $prefix): void {
-    $clientId = (int)($vars['userid'] ?? $vars['clientid'] ?? 0);
+    $clientId = (int)($vars['client_id'] ?? $vars['userid'] ?? $vars['clientid'] ?? 0);
     $code = strtoupper(trim((string)($_COOKIE['rn_aff_ref'] ?? '')));
     if ($clientId < 1 || $code === '' || !preg_match('/^[A-Z0-9]{6,32}$/',$code)) return;
     $pdo = $db();
