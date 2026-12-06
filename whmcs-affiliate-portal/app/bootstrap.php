@@ -6,7 +6,7 @@ defined('BASE_PATH') || define('BASE_PATH', dirname(__DIR__));
 const APP_NAME = 'WHMCS Affiliate Portal';
 const APP_VERSION = '1.2.1';
 const MIN_PHP = '8.2.0';
-foreach (['Logger','Crypto','Db','Migrator','WhmcsClient','AffiliateAccounting','UpdateManager'] as $class) {
+foreach (['Logger','Crypto','Db','Migrator','WhmcsClient','AffiliateAccounting','UpdateManager','UpdatePackageVerifier'] as $class) {
     $file = __DIR__ . '/' . $class . '.php';
     if (is_file($file)) require_once $file;
 }
