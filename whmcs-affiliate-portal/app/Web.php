@@ -510,6 +510,11 @@ final class Web
      */
     private static function updates(array $cfg, array $admin): void
     {
+        if (($admin['role'] ?? '') !== 'super_admin') {
+            http_response_code(403);
+            self::page('Access denied', '<section class="card"><p>Only a super administrator can access product update controls.</p></section>', self::nav($admin));
+            return;
+        }
         self::session();
         $owner = (string) ($cfg['updates']['owner'] ?? 'mahfuzreham');
         $repository = (string) ($cfg['updates']['repository'] ?? 'whmcs-affilated');
