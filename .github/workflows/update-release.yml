@@ -1,0 +1,66 @@
+name: Build signed update release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out tagged source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Validate tag and required tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          command -v zip
+          command -v openssl
+      - name: Build distributable package
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          mkdir -p dist/package
+          git archive "$GITHUB_SHA" whmcs-affiliate-portal | tar -x -C dist/package
+          ROOT="dist/package/whmcs-affiliate-portal"
+          rm -rf "$ROOT/storage/cache" "$ROOT/storage/logs" "$ROOT/storage/sessions" "$ROOT/storage/backups" "$ROOT/storage/uploads"
+          find "$ROOT/storage" -type f ! -name '.htaccess' -delete 2>/dev/null || true
+          rm -rf "$ROOT/config" "$ROOT/vendor" "$ROOT/.git"
+          (cd dist/package && zip -qr "../whmcs-affiliate-portal-$VERSION.zip" .)
+          cd dist
+          sha256sum "whmcs-affiliate-portal-$VERSION.zip" > "whmcs-affiliate-portal-$VERSION.zip.sha256"
+      - name: Create manifest and detached signature
+        env:
+          RELEASE_SIGNING_PRIVATE_KEY_B64: ${{ secrets.RELEASE_SIGNING_PRIVATE_KEY_B64 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$RELEASE_SIGNING_PRIVATE_KEY_B64" || { echo "Missing RELEASE_SIGNING_PRIVATE_KEY_B64 secret"; exit 1; }
+          VERSION="${GITHUB_REF_NAME#v}"
+          PACKAGE="whmcs-affiliate-portal-$VERSION.zip"
+          HASH="$(awk '{print $1}' "dist/$PACKAGE.sha256")"
+          printf '{"product_id":"whmcs-affiliate-portal","version":"%s","release_date":"%s","minimum_updater_version":"1.0.0","php_min":"8.2.0","database_min":"5.7.0","package":"%s","sha256":"%s","migrations":[]}' "$VERSION" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$PACKAGE" "$HASH" > dist/manifest.json
+          printf '%s' "$RELEASE_SIGNING_PRIVATE_KEY_B64" | base64 -d > /tmp/release-private.pem
+          chmod 600 /tmp/release-private.pem
+          openssl dgst -sha256 -sign /tmp/release-private.pem -out dist/manifest.json.sig dist/manifest.json
+          rm -f /tmp/release-private.pem
+          cp "whmcs-affiliate-portal/CHANGELOG-AFFILIATE.md" dist/CHANGELOG.md
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            dist/whmcs-affiliate-portal-${{ github.ref_name }}.zip
+            dist/whmcs-affiliate-portal-${{ github.ref_name }}.zip.sha256
+            dist/manifest.json
+            dist/manifest.json.sig
+            dist/CHANGELOG.md
