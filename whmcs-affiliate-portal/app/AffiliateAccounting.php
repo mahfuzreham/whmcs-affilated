@@ -37,9 +37,9 @@ final class AffiliateAccounting
         if($base<=0 || (float)$rate<=0) return 0;
         $amount=round($base*(float)$rate/100,2);
         $st=$this->pdo->prepare('INSERT IGNORE INTO '.$this->table('commissions').'
-          (affiliate_id,referred_client_id,client_service_id,whmcs_invoice_id,whmcs_invoice_item_id,commission_type,base_amount,rate_percent,amount,currency,hold_days_snapshot,eligible_at,status)
-          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)');
-        $st->execute([(int)$x['affiliate_id'],(int)$x['referred_client_id'],$x['service_id']??null,(int)$x['invoice_id'],(int)$x['invoice_item_id'],$x['type'],$base,(float)$rate,$amount,$currency,$hold,date('Y-m-d H:i:s',time()+$hold*86400),'on_hold']);
+          (affiliate_id,referred_client_id,client_service_id,whmcs_invoice_id,whmcs_invoice_item_id,commission_type,base_amount,source_amount,source_currency,fx_rate,fx_provider,fx_fetched_at,rate_percent,amount,currency,hold_days_snapshot,eligible_at,status)
+          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
+        $st->execute([(int)$x['affiliate_id'],(int)$x['referred_client_id'],$x['service_id']??null,(int)$x['invoice_id'],(int)$x['invoice_item_id'],$x['type'],$base,$x['source_amount']??$base,$x['source_currency']??$currency,$x['fx_rate']??1,$x['fx_provider']??'WHMCS',$x['fx_fetched_at']??date('Y-m-d H:i:s'),(float)$rate,$amount,$currency,$hold,date('Y-m-d H:i:s',time()+$hold*86400),'on_hold']);
         return (int)$this->pdo->lastInsertId();
     }
 
