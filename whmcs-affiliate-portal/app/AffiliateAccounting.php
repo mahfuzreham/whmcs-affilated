@@ -60,6 +60,42 @@ final class AffiliateAccounting
         return $count;
     }
 
+    /**
+     * Reverse commissions for a fully refunded WHMCS invoice.
+     * Already requested/paid commissions require manual finance review and are
+     * deliberately not mutated by this automatic path.
+     */
+    public function reverseFullyRefundedInvoice(int $invoiceId): array
+    {
+        if ($invoiceId < 1) throw new InvalidArgumentException('Invalid invoice ID');
+        $this->pdo->beginTransaction();
+        try {
+            $st=$this->pdo->prepare('SELECT * FROM '.$this->table('commissions').' WHERE whmcs_invoice_id=? ORDER BY id FOR UPDATE');
+            $st->execute([$invoiceId]); $rows=$st->fetchAll();
+            foreach ($rows as $row) {
+                if (in_array($row['status'], ['requested','paid'], true)) {
+                    throw new DomainException('Invoice has a commission already requested or paid; manual finance review is required.');
+                }
+            }
+            $reversed=0; $cancelled=0;
+            foreach ($rows as $row) {
+                if ($row['status']==='on_hold') {
+                    $this->pdo->prepare('UPDATE '.$this->table('commissions').' SET status="cancelled",reversed_reason="WHMCS invoice fully refunded",updated_at=NOW() WHERE id=?')->execute([$row['id']]);
+                    $cancelled++;
+                } elseif ($row['status']==='eligible') {
+                    $this->pdo->prepare('UPDATE '.$this->table('commissions').' SET status="reversed",reversed_reason="WHMCS invoice fully refunded",updated_at=NOW() WHERE id=?')->execute([$row['id']]);
+                    $this->ledger((int)$row['affiliate_id'],'commission_reversal','commission',(int)$row['id'],-(float)$row['amount'],$row['currency'],'commission:'.$row['id'].':refund','Commission reversed after full invoice refund');
+                    $reversed++;
+                }
+            }
+            $this->pdo->commit();
+            return ['reversed'=>$reversed,'cancelled'=>$cancelled,'unchanged'=>count($rows)-$reversed-$cancelled];
+        } catch(Throwable $e) {
+            if($this->pdo->inTransaction()) $this->pdo->rollBack();
+            throw $e;
+        }
+    }
+
     public function balance(int $affiliateId, string $currency='BDT'): float
     {
         $st=$this->pdo->prepare('SELECT COALESCE(SUM(amount),0) FROM '.$this->table('wallet_ledger').' WHERE affiliate_id=? AND currency=?');
