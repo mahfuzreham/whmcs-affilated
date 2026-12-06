@@ -60,8 +60,9 @@ final class AdminWorkflow
                         $id = filter_var($_POST['withdrawal_id'] ?? null,FILTER_VALIDATE_INT);
                         $tx = trim((string)($_POST['transaction_id'] ?? ''));
                         if (!$id || $tx === '' || strlen($tx)>80) throw new InvalidArgumentException('A valid transaction ID is required.');
-                        (new AffiliateAccounting($pdo,$p))->markPaid($id,(int)$admin['id'],$tx,null);
-                        self::audit($pdo,$p,(int)$admin['id'],'withdrawal.marked_paid','withdrawal',(string)$id,['transaction_id'=>$tx]);
+                        $proofPath = self::storePaymentProof();
+                        (new AffiliateAccounting($pdo,$p))->markPaid($id,(int)$admin['id'],$tx,$proofPath);
+                        self::audit($pdo,$p,(int)$admin['id'],'withdrawal.marked_paid','withdrawal',(string)$id,['transaction_id'=>$tx,'proof_attached'=>$proofPath!==null]);
                         $notice = 'Withdrawal marked paid. Keep the transaction record for reconciliation.';
                     } else throw new InvalidArgumentException('Unknown action.');
                 } catch (Throwable $e) { $error = $e->getMessage(); }
@@ -89,7 +90,7 @@ final class AdminWorkflow
         foreach($wds as $w) {
             $body.='<tr><td>'.$e($w['full_name']).'</td><td>'.$e(strtoupper($w['method'])).' <code>'.$e($w['account_number']).'</code></td><td><strong>'.$e(number_format((float)$w['amount'],2).' '.$w['currency']).'</strong></td><td>'.$e($w['status']).'</td><td>';
             if($w['status']==='pending') $body.='<form method="post" class="inline-form">'.$csrf.'<input type="hidden" name="action" value="withdrawal_review"><input type="hidden" name="withdrawal_id" value="'.(int)$w['id'].'"><input name="note" placeholder="Optional note"><button class="btn btn-small" name="decision" value="approved">Approve</button><button class="btn btn-small btn-secondary" name="decision" value="rejected">Reject</button></form>';
-            elseif(in_array($w['status'],['approved','processing'],true)) $body.='<form method="post" class="inline-form">'.$csrf.'<input type="hidden" name="action" value="withdrawal_paid"><input type="hidden" name="withdrawal_id" value="'.(int)$w['id'].'"><input name="transaction_id" maxlength="80" placeholder="Payment transaction ID" required><button class="btn btn-small">Mark paid</button></form>';
+            elseif(in_array($w['status'],['approved','processing'],true)) $body.='<form method="post" enctype="multipart/form-data" class="inline-form">'.$csrf.'<input type="hidden" name="action" value="withdrawal_paid"><input type="hidden" name="withdrawal_id" value="'.(int)$w['id'].'"><input name="transaction_id" maxlength="80" placeholder="Payment transaction ID" required><input type="file" name="payment_proof" accept=".jpg,.jpeg,.png,.pdf"><button class="btn btn-small">Mark paid</button></form>';
             else $body.=$e($w['transaction_id'] ?? '—');
             $body.='</td></tr>';
         }
@@ -97,6 +98,28 @@ final class AdminWorkflow
         $body.='</tbody></table></div></section>';
         $nav='<header class="top"><a class="brand" href="/admin"><span class="brand-mark">R</span><span>Affiliate<span class="brand-light">Portal</span></span></a><nav><a href="/admin">Overview</a><a href="/admin/affiliates">Affiliates</a><a href="/admin/manage" aria-current="page">Manage workflows</a><a href="/admin/commissions">Commissions</a><a href="/admin/withdrawals">Withdrawals</a><a href="/admin/whmcs">WHMCS settings</a><a href="/admin/updates">Updates</a></nav><form method="post" action="/admin/logout"><input type="hidden" name="_csrf" value="'.$e($_SESSION['csrf']).'"><button class="logout">Sign out</button></form></header>';
         echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Manage workflows</title><link rel="stylesheet" href="/assets/admin.css"></head><body>'.$nav.'<main class="wrap"><div class="page-heading"><div><span class="eyebrow">WHMCS AFFILIATE PORTAL</span><h1>Manage workflows</h1></div></div>'.$body.'</main></body></html>';
+    }
+
+
+    private static function storePaymentProof(): ?string
+    {
+        $file=$_FILES['payment_proof']??null;
+        if(!is_array($file) || (int)($file['error']??UPLOAD_ERR_NO_FILE)===UPLOAD_ERR_NO_FILE) return null;
+        if((int)$file['error']!==UPLOAD_ERR_OK) throw new RuntimeException('Payment proof upload failed.');
+        if((int)$file['size']<1 || (int)$file['size']>5*1024*1024) throw new RuntimeException('Payment proof must be smaller than 5 MB.');
+        $tmp=(string)($file['tmp_name']??'');
+        if(!is_uploaded_file($tmp)) throw new RuntimeException('Invalid payment proof upload.');
+        $mime=(new finfo(FILEINFO_MIME_TYPE))->file($tmp);
+        $extensions=['image/jpeg'=>'jpg','image/png'=>'png','application/pdf'=>'pdf'];
+        if(!isset($extensions[$mime])) throw new RuntimeException('Payment proof must be a JPG, PNG or PDF file.');
+        $dir=app_path('storage/withdrawal-proofs');
+        if(!app_ensure_dir($dir,0700) || !is_writable($dir)) throw new RuntimeException('Private proof storage is not writable.');
+        @chmod($dir,0700);
+        $name=bin2hex(random_bytes(20)).'.'.$extensions[$mime];
+        $target=$dir.'/'.$name;
+        if(!move_uploaded_file($tmp,$target)) throw new RuntimeException('Could not store payment proof.');
+        @chmod($target,0600);
+        return 'storage/withdrawal-proofs/'.$name;
     }
 
     private static function rate(mixed $value): string
