@@ -76,7 +76,8 @@ $syncPaidInvoice = static function (array $vars) use ($config, $prefix): void {
         $items = $capsule::table('tblinvoiceitems')->where('invoiceid', $invoiceId)->orderBy('id')->get();
         $accounting = new AffiliateAccounting($pdo, $prefix);
         $firstPurchase = empty($referred['first_purchase_at']);
-        $created = 0;\n        $currencySkipped = 0;
+        $created = 0;
+        $currencySkipped = 0;
 
         foreach ($items as $item) {
             $kind = strtolower((string)$item->type);
@@ -127,7 +128,23 @@ $syncPaidInvoice = static function (array $vars) use ($config, $prefix): void {
             $serviceLookup->execute([$serviceKind,$serviceId]);
             $portalServiceId = (int)$serviceLookup->fetchColumn();
 
-            if ($currency !== 'BDT') {\n                $currencySkipped++;\n                continue; // Wallet withdrawals are BDT-only; never mix currencies or apply an implicit FX rate.\n            }\n            $commissionId = $accounting->createCommission([
+            $sourceAmount = $amount;
+            $fxRate = 1.0;
+            $fxProvider = 'WHMCS';
+            $fxFetchedAt = date('Y-m-d H:i:s');
+            $sourceCurrency = $currency;
+            if ($currency === 'USD') {
+                require_once $portalRoot . '/app/UsdtRateProvider.php';
+                $rate = (new UsdtRateProvider($portalRoot . '/storage/cache'))->getBdtRate();
+                $fxRate = $rate['rate'];
+                $fxProvider = $rate['provider'];
+                $fxFetchedAt = date('Y-m-d H:i:s', $rate['updated_at']);
+                $amount = round($sourceAmount * $fxRate, 2);
+                $currency = 'BDT';
+            } elseif ($currency !== 'BDT') {
+                $currencySkipped++;
+                continue;
+            }\n            $commissionId = $accounting->createCommission([
                 'affiliate_id'=>(int)$referred['affiliate_id'],
                 'referred_client_id'=>(int)$referred['id'],
                 'service_id'=>$portalServiceId ?: null,
@@ -136,7 +153,12 @@ $syncPaidInvoice = static function (array $vars) use ($config, $prefix): void {
                 'invoice_item_id'=>(int)$item->id,
                 'type'=>$firstPurchase ? 'first_purchase' : 'renewal',
                 'base_amount'=>$amount,
-                'currency'=>$currency,
+                'currency'=>'BDT',
+                'source_amount'=>$sourceAmount,
+                'source_currency'=>$sourceCurrency,
+                'fx_rate'=>$fxRate,
+                'fx_provider'=>$fxProvider,
+                'fx_fetched_at'=>$fxFetchedAt,
             ]);
             if ($commissionId > 0) $created++;
         }
