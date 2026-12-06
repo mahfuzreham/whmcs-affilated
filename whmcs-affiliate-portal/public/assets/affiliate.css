@@ -1,1 +1,47 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');body{font-family:Inter,system-ui;background:#f5f7fb;color:#172033}.panel{background:#fff;border:1px solid #e8ecf2;border-radius:16px;padding:22px}.metric{font-size:28px;font-weight:800}.muted{color:#667085}.btn-primary{background:#635bff;border-color:#635bff}
+/* Affiliate-facing experience: responsive refinements layered over the shared design system. */
+:root{
+  --affiliate-accent:#5548e8;
+  --affiliate-surface:#fff;
+}
+body:has(.welcome) .wrap{max-width:1180px}
+body:has(.welcome) .page-heading{margin-bottom:12px}
+body:has(.welcome) .welcome{
+  background:linear-gradient(115deg,#fff 0%,#f5f3ff 100%);
+  border:1px solid #e7e4ff;border-radius:20px;padding:25px 28px;margin:8px 0 20px;
+}
+body:has(.welcome) .welcome h2{font-size:clamp(23px,3vw,32px)}
+body:has(.welcome) .stat-card{min-height:132px}
+body:has(.welcome) .stat-card strong{font-size:clamp(23px,3vw,31px);overflow-wrap:anywhere}
+body:has(.welcome) .form-card{max-width:none;margin:18px 0}
+body:has(.welcome) .referral-link{
+  display:flex;align-items:center;min-height:56px;background:#f7f6ff;border-color:#e2defe;
+}
+body:has(.welcome) .referral-link code{font-size:13px;line-height:1.7;overflow-wrap:anywhere}
+body:has(.welcome) .table-card{margin:18px 0}
+body:has(.welcome) .table-intro{min-height:68px}
+body:has(.welcome) table{min-width:680px}
+body:has(.welcome) th{white-space:nowrap}
+body:has(.welcome) td{line-height:1.55}
+body:has(.welcome) td .status{white-space:normal}
+body:has(.welcome) .form-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:0 14px}
+body:has(.welcome) .form-card form .btn{min-height:42px}
+body:has(.welcome) .top nav a[aria-current=page]{background:#f0efff;color:var(--affiliate-accent)}
+body:has(.welcome) .empty{padding:30px 16px}
+@media(max-width:760px){
+  body:has(.welcome) .welcome{padding:20px;margin-top:4px;align-items:flex-start}
+  body:has(.welcome) .stat-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  body:has(.welcome) .form-grid{grid-template-columns:1fr}
+  body:has(.welcome) .card{padding:17px}
+  body:has(.welcome) .table-card{padding:0}
+  body:has(.welcome) .table-intro{padding:16px}
+  body:has(.welcome) .referral-link{align-items:flex-start}
+  body:has(.welcome) .referral-link code{font-size:12px}
+}
+@media(max-width:420px){
+  body:has(.welcome) .stat-grid{grid-template-columns:1fr 1fr;gap:8px}
+  body:has(.welcome) .stat-card{padding:13px;min-height:116px}
+  body:has(.welcome) .stat-card span{font-size:11px}
+  body:has(.welcome) .stat-card strong{font-size:21px;letter-spacing:-.7px}
+  body:has(.welcome) .stat-card small{font-size:10px}
+  body:has(.welcome) .welcome h2{font-size:22px}
+}

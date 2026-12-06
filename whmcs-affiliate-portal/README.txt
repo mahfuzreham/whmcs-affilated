@@ -14,10 +14,12 @@ Install:
 
 Read docs/INSTALL.md before deploying.
 
-Current build: v1.2.0 accounting database foundation.
-Important: WHMCS hook ingestion, full invoice/refund reconciliation, service synchronization,
-complete affiliate/admin interfaces and live integration tests are not complete. Do not enable
-real payouts until these are implemented and tested.
+Current build: v1.2.1.
+The repository includes affiliate registration/login/dashboard screens, administrator
+screens for affiliates, services, commissions, withdrawals, WHMCS settings and release checks,
+plus WHMCS referral, invoice, refund and hosting lifecycle hooks. Some finance workflows still
+require staging verification. The UI has responsive styling, but must be checked in a real browser
+on your target hosting environment. Do not enable real payouts until end-to-end staging tests pass.
 
 
 WHMCS referral hook: see `integrations/whmcs/README.md`. It captures active referral codes in client-area/cart requests and attributes newly created WHMCS clients using first-touch cookies. It does not calculate commissions or reconcile invoices/refunds.
