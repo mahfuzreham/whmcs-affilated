@@ -91,6 +91,17 @@ try {
     openssl_sign($traversalJson,$traversalSignature,$privatePem,OPENSSL_ALGO_SHA256);
     test_rejects(fn()=> $verifier->verify($traversalJson,base64_encode($traversalSignature),$traversalPath,'1.2.2'),'ZIP traversal path rejected');
 
+    $backslashPath=$dir.'/whmcs-affiliate-portal-1.2.2.zip';
+    $zip=new ZipArchive();
+    $zip->open($backslashPath,ZipArchive::CREATE|ZipArchive::OVERWRITE);
+    $zip->addFromString('..\\\\outside.php','<?php');
+    $zip->close();
+    $backslashManifest=$manifest;
+    $backslashManifest['sha256']=hash_file('sha256',$backslashPath);
+    $backslashJson=json_encode($backslashManifest,JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR);
+    openssl_sign($backslashJson,$backslashSignature,$privatePem,OPENSSL_ALGO_SHA256);
+    test_rejects(fn()=> $verifier->verify($backslashJson,base64_encode($backslashSignature),$backslashPath,'1.2.2'),'ZIP backslash traversal path rejected');
+
     echo "PASS: signed package accepted; version, signature, checksum and traversal attacks rejected.\n";
 } finally {
     foreach (glob($dir.'/*') ?: [] as $file) @unlink($file);
