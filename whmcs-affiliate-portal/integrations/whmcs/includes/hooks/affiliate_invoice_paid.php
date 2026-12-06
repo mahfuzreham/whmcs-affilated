@@ -46,7 +46,11 @@ $syncPaidInvoice = static function (array $vars) use ($config, $prefix): void {
         $event = $pdo->prepare('INSERT IGNORE INTO `' . $prefix . 'whmcs_event_log` (event_key,event_type,whmcs_client_id,whmcs_invoice_id,payload_hash,processing_status) VALUES (?,?,?,?,?,"received")');
         $payloadHash = hash('sha256', json_encode(['invoice_id'=>$invoiceId,'client_id'=>(int)$invoice->userid], JSON_THROW_ON_ERROR));
         $event->execute([$eventKey,'InvoicePaid',(int)$invoice->userid,$invoiceId,$payloadHash]);
-        if ($event->rowCount() === 0) return;
+        if ($event->rowCount() === 0) {
+            $retry = $pdo->prepare('UPDATE `' . $prefix . 'whmcs_event_log` SET processing_status="received",error_message=NULL,received_at=NOW(),processed_at=NULL WHERE event_key=? AND processing_status="failed"');
+            $retry->execute([$eventKey]);
+            if ($retry->rowCount() === 0) return;
+        }
 
         $client = $capsule::table('tblclients')->where('id', (int)$invoice->userid)->first();
         if (!$client) throw new RuntimeException('WHMCS invoice client was not found.');
