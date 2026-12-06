@@ -115,7 +115,7 @@ final class UpdatePackageVerifier
                 }
                 $name = (string) $stat['name'];
                 if (
-                    $name === '' || str_contains($name, '\\\\') || str_starts_with($name, '/') ||
+                    $name === '' || str_contains($name, chr(92)) || str_starts_with($name, '/') ||
                     preg_match('/^[A-Za-z]:/', $name) ||
                     preg_match('#(^|/)\.\.?(/|$)#', $name) ||
                     str_contains($name, "\0")
