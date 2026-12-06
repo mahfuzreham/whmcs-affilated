@@ -93,7 +93,7 @@ final class Web
     private static function page(string $title, string $body, string $nav = ''): void
     {
         header('Content-Type: text/html; charset=utf-8');
-        echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>' . h($title) . '</title><link rel="stylesheet" href="/assets/admin.css"></head><body>' . $nav . '<main class="wrap"><div class="page-heading"><div><span class="eyebrow">WHMCS AFFILIATE PORTAL</span><h1>' . h($title) . '</h1></div></div>' . $body . '</main></body></html>';
+        echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>' . h($title) . '</title><link rel="stylesheet" href="/assets/admin.css">' . (str_starts_with((string) (parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/'), '/affiliate') ? '<link rel="stylesheet" href="/assets/affiliate.css">' : '') . '</head><body>' . $nav . '<main class="wrap"><div class="page-heading"><div><span class="eyebrow">WHMCS AFFILIATE PORTAL</span><h1>' . h($title) . '</h1></div></div>' . $body . '</main></body></html>';
     }
 
     private static function nav(array $a): string
