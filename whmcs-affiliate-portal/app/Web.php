@@ -38,7 +38,10 @@ final class Web
             if (str_starts_with($uri, '/admin')) {
                 $admin = self::admin($cfg);
                 if ($uri === '/admin') { self::dashboard($cfg, $admin); return; }
+                if ($uri === '/admin/manage') { AdminWorkflow::run($cfg, $admin); return; }
+                if ($uri === '/admin/proof') { AdminWorkflow::servePaymentProof($cfg, (int)$admin['id'], (int)($_GET['id'] ?? 0)); return; }
                 if ($uri === '/admin/updates') { self::updates($cfg, $admin); return; }
+                if ($uri === '/admin/services') { self::services($cfg, $admin); return; }
                 if ($uri === '/admin/whmcs') { self::whmcs($cfg); return; }
                 if ($uri === '/admin/affiliates') { self::affiliates($cfg, $admin); return; }
                 if ($uri === '/admin/commissions') { self::commissions($cfg, $admin); return; }
@@ -98,6 +101,8 @@ final class Web
         $links = [
             '/admin' => 'Overview',
             '/admin/affiliates' => 'Affiliates',
+            '/admin/services' => 'Services',
+            '/admin/manage' => 'Manage workflows',
             '/admin/commissions' => 'Commissions',
             '/admin/withdrawals' => 'Withdrawals',
             '/admin/whmcs' => 'WHMCS settings',
@@ -191,7 +196,7 @@ final class Web
         foreach ($stats as [$label, $value, $hint]) {
             $body .= '<article class="stat-card"><span>' . h($label) . '</span><strong>' . h($value) . '</strong><small>' . h($hint) . '</small></article>';
         }
-        $body .= '</section><section class="grid-two"><article class="card"><div class="card-heading"><div><span class="eyebrow">INTEGRATION</span><h3>WHMCS connection</h3></div><span class="status ' . ($whmcs === 'connected' ? 'good' : 'neutral') . '">' . h(ucfirst($whmcs)) . '</span></div><p class="muted">Manage the API connection used by the portal.</p><a class="text-link" href="/admin/whmcs">Open integration settings →</a></article><article class="card"><span class="eyebrow">QUICK ACCESS</span><h3>Programme management</h3><div class="quick-links"><a href="/admin/affiliates">Review affiliates <span>→</span></a><a href="/admin/commissions">View commissions <span>→</span></a><a href="/admin/withdrawals">Review withdrawals <span>→</span></a></div></article></section>';
+        $body .= '</section><section class="grid-two"><article class="card"><div class="card-heading"><div><span class="eyebrow">INTEGRATION</span><h3>WHMCS connection</h3></div><span class="status ' . ($whmcs === 'connected' ? 'good' : 'neutral') . '">' . h(ucfirst($whmcs)) . '</span></div><p class="muted">Manage the API connection used by the portal.</p><a class="text-link" href="/admin/whmcs">Open integration settings →</a></article><article class="card"><span class="eyebrow">QUICK ACCESS</span><h3>Programme management</h3><div class="quick-links"><a href="/admin/affiliates">Review affiliates <span>→</span></a><a href="/admin/services">Track referred services <span>→</span></a><a href="/admin/manage">Manage approvals, rules & payouts <span>→</span></a><a href="/admin/commissions">View commissions <span>→</span></a><a href="/admin/withdrawals">Review withdrawals <span>→</span></a></div></article></section>';
         self::page('Dashboard', $body, self::nav($admin));
     }
 
@@ -220,6 +225,18 @@ final class Web
             $rows[] = ['<strong>' . h($r['full_name']) . '</strong><small class="subline">' . h($r['email']) . '</small>', '<code>' . h($r['public_ref']) . '</code>', '<code>' . h($r['referral_code']) . '</code>', $status, h(date('d M Y', strtotime($r['created_at'])))];
         }
         self::tablePage('Affiliates', 'Partner accounts registered in the portal.', ['Affiliate', 'Reference', 'Referral code', 'Status', 'Joined'], $rows, $admin);
+    }
+
+
+    private static function services(array $cfg, array $admin): void
+    {
+        $p = self::$prefix;
+        $sql = 'SELECT s.service_name,s.domain_name,s.service_type,s.whmcs_status,s.display_status,s.registration_date,s.next_due_date,s.last_renewal_date,s.renewal_count,a.full_name,c.client_ref FROM `'.$p.'client_services` s JOIN `'.$p.'affiliates` a ON a.id=s.affiliate_id JOIN `'.$p.'referred_clients` c ON c.id=s.referred_client_id ORDER BY s.next_due_date ASC LIMIT 250';
+        $rows=[];
+        foreach(self::db($cfg)->query($sql)->fetchAll() as $r) {
+            $rows[]=[h($r['full_name']),'<strong>'.h($r['service_name']).'</strong><small class="subline">'.h($r['domain_name']??'').'</small>',h($r['service_type']),h($r['client_ref']),h($r['registration_date']??'—'),h($r['next_due_date']??'—'),h($r['last_renewal_date']??'—'),(int)$r['renewal_count'], '<span class="status neutral">'.h(ucwords(str_replace('_',' ',$r['display_status']))).'</span>'];
+        }
+        self::tablePage('Referred services','Service lifecycle records for attributed WHMCS clients. Data appears after the WHMCS service sync is configured.',['Affiliate','Service / domain','Type','Client ref','Registered','Next due','Last renewal','Renewals','Status'],$rows,$admin);
     }
 
     private static function commissions(array $cfg, array $admin): void
@@ -427,30 +444,54 @@ final class Web
 
     private static function affiliateDashboard(array $cfg, array $a): void
     {
-        $pdo = self::db($cfg);
-        $p = self::$prefix;
-        $count = static function(string $sql, array $params = []) use ($pdo): string {
-            $st = $pdo->prepare($sql); $st->execute($params); return (string)$st->fetchColumn();
-        };
-        $visits = $count('SELECT COUNT(*) FROM `'.$p.'referral_visits` WHERE affiliate_id=?',[$a['id']]);
-        $clients = $count('SELECT COUNT(*) FROM `'.$p.'referred_clients` WHERE affiliate_id=?',[$a['id']]);
-        $commissionCount = $count('SELECT COUNT(*) FROM `'.$p.'commissions` WHERE affiliate_id=?',[$a['id']]);
-        $pending = $count('SELECT COUNT(*) FROM `'.$p.'commissions` WHERE affiliate_id=? AND status="on_hold"',[$a['id']]);
-        $whmcsBase = Db::getSetting($pdo, $p, 'whmcs_url') ?? '';
-        $base = $whmcsBase !== '' ? rtrim($whmcsBase, '/') : app_base_url();
-        $refUrl = $base.'/?ref='.rawurlencode((string)$a['referral_code']);
-        $body = '<section class="welcome"><div><span class="eyebrow">AFFILIATE DASHBOARD</span><h2>Welcome, '.h($a['full_name']).'</h2><p>Your account is active. Share your referral link to reach new customers.</p></div><span class="status good">Active partner</span></section><section class="stat-grid"><article class="stat-card"><span>Referral visits</span><strong>'.h($visits).'</strong><small>Recorded visits</small></article><article class="stat-card"><span>Referred clients</span><strong>'.h($clients).'</strong><small>Attributed clients</small></article><article class="stat-card"><span>Commission entries</span><strong>'.h($commissionCount).'</strong><small>Recorded commissions</small></article><article class="stat-card"><span>On-hold commissions</span><strong>'.h($pending).'</strong><small>Awaiting hold/refund checks</small></article></section><section class="card form-card"><span class="eyebrow">YOUR REFERRAL LINK</span><h3>Share your unique link</h3><p class="muted">Share this link with prospective customers. Referral visits and new-client attribution are recorded when the WHMCS referral hook is installed and configured.</p><div class="referral-link"><code>'.h($refUrl).'</code></div><p class="muted">Referral code: <strong>'.h($a['referral_code']).'</strong></p></section>';
-        $stmt = $pdo->prepare('SELECT commission_type,base_amount,amount,currency,status,created_at FROM `'.$p.'commissions` WHERE affiliate_id=? ORDER BY id DESC LIMIT 10');
-        $stmt->execute([$a['id']]);
-        $rows = [];
-        foreach ($stmt->fetchAll() as $r) {
-            $rows[] = ['<span>'.h(ucwords(str_replace('_',' ',$r['commission_type']))).'</span>',h(number_format((float)$r['base_amount'],2).' '.$r['currency']),'<strong>'.h(number_format((float)$r['amount'],2).' '.$r['currency']).'</strong>','<span class="status neutral">'.h(ucwords(str_replace('_',' ',$r['status']))).'</span>',h(date('d M Y',strtotime($r['created_at'])))];
+        $pdo=self::db($cfg); $p=self::$prefix; self::affiliateSession();
+        $notice=''; $error='';
+        if($_SERVER['REQUEST_METHOD']==='POST' && ($_POST['action']??'')==='withdrawal_request') {
+            if(!self::affiliatePostValid()) $error='Session expired. Please reload and try again.';
+            else {
+                try {
+                    $method=(string)($_POST['method']??'');
+                    $account=trim((string)($_POST['account_number']??''));
+                    $amount=filter_var($_POST['amount']??null,FILTER_VALIDATE_FLOAT);
+                    if($amount===false || $amount<=0) throw new InvalidArgumentException('Enter a valid withdrawal amount.');
+                    $id=(new AffiliateAccounting($pdo,$p))->requestWithdrawal((int)$a['id'],$method,$account,(float)$amount);
+                    $notice='Withdrawal request #'.$id.' submitted for administrator review.';
+                } catch(Throwable $e) { $error=$e->getMessage(); }
+            }
         }
-        $body .= '<section class="card table-card"><div class="table-intro"><div><span class="eyebrow">EARNINGS</span><h3>Recent commissions</h3></div></div><div class="table-scroll"><table><thead><tr><th>Type</th><th>Order value</th><th>Commission</th><th>Status</th><th>Date</th></tr></thead><tbody>';
-        if (!$rows) $body .= '<tr><td class="empty" colspan="5">No commission records yet.</td></tr>';
-        foreach ($rows as $row) $body .= '<tr>'.implode('',array_map(static fn($cell)=>'<td>'.$cell.'</td>',$row)).'</tr>';
-        $body .= '</tbody></table></div></section><section class="card"><span class="eyebrow">PAYOUTS</span><h3>Withdrawal history</h3><p class="muted">Withdrawal requests are temporarily unavailable until the wallet ledger and payout workflow have been migrated and verified. No payout can be initiated from this dashboard.</p></section>';
-        $nav = '<header class="top"><a class="brand" href="/affiliate/dashboard"><span class="brand-mark">R</span><span>Affiliate<span class="brand-light">Portal</span></span></a><nav><a href="/affiliate/dashboard" aria-current="page">Dashboard</a></nav><form method="post" action="/affiliate/logout">'.self::affiliateCsrf().'<button class="logout">Sign out</button></form></header>';
+        $count=static function(string $sql,array $params=[])use($pdo):string{$st=$pdo->prepare($sql);$st->execute($params);return(string)$st->fetchColumn();};
+        $visits=$count('SELECT COUNT(*) FROM `'.$p.'referral_visits` WHERE affiliate_id=?',[$a['id']]);
+        $clients=$count('SELECT COUNT(*) FROM `'.$p.'referred_clients` WHERE affiliate_id=?',[$a['id']]);
+        $commissionCount=$count('SELECT COUNT(*) FROM `'.$p.'commissions` WHERE affiliate_id=?',[$a['id']]);
+        $pending=$count('SELECT COUNT(*) FROM `'.$p.'commissions` WHERE affiliate_id=? AND status="on_hold"',[$a['id']]);
+        $balance=(new AffiliateAccounting($pdo,$p))->balance((int)$a['id']);
+        $whmcsBase=Db::getSetting($pdo,$p,'whmcs_url')??''; $base=$whmcsBase!==''?rtrim($whmcsBase,'/'):app_base_url();
+        $refUrl=$base.'/?ref='.rawurlencode((string)$a['referral_code']);
+        $body='';
+        if($notice!=='')$body.='<div class="alert">'.h($notice).'</div>';
+        if($error!=='')$body.='<div class="alert err">'.h($error).'</div>';
+        $body.='<section class="welcome"><div><span class="eyebrow">AFFILIATE DASHBOARD</span><h2>Welcome, '.h($a['full_name']).'</h2><p>Your account is active. Share your referral link to reach new customers.</p></div><span class="status good">Active partner</span></section><section class="stat-grid"><article class="stat-card"><span>Referral visits</span><strong>'.h($visits).'</strong><small>Recorded visits</small></article><article class="stat-card"><span>Referred clients</span><strong>'.h($clients).'</strong><small>Attributed clients</small></article><article class="stat-card"><span>Commission entries</span><strong>'.h($commissionCount).'</strong><small>Recorded commissions</small></article><article class="stat-card"><span>Available balance</span><strong>'.h(number_format($balance,2)).' BDT</strong><small>Eligible commission credits</small></article></section><section class="card form-card"><span class="eyebrow">YOUR REFERRAL LINK</span><h3>Share your unique link</h3><p class="muted">Referral visits and attribution are recorded when the WHMCS referral hook is installed and configured.</p><div class="referral-link"><code>'.h($refUrl).'</code></div><p class="muted">Referral code: <strong>'.h($a['referral_code']).'</strong></p></section>';
+        $services=$pdo->prepare('SELECT service_name,domain_name,service_type,next_due_date,last_renewal_date,renewal_count,display_status FROM `'.$p.'client_services` WHERE affiliate_id=? ORDER BY next_due_date ASC LIMIT 50');
+        $services->execute([$a['id']]);
+        $body.='<section class="card table-card"><div class="table-intro"><div><span class="eyebrow">CLIENT SERVICES</span><h3>Referred service tracking</h3></div></div><div class="table-scroll"><table><thead><tr><th>Service</th><th>Type</th><th>Next due</th><th>Last renewal</th><th>Renewals</th><th>Status</th></tr></thead><tbody>';
+        $serviceRows=$services->fetchAll();
+        foreach($serviceRows as $r)$body.='<tr><td><strong>'.h($r['service_name']).'</strong><small class="subline">'.h($r['domain_name']??'').'</small></td><td>'.h($r['service_type']).'</td><td>'.h($r['next_due_date']??'—').'</td><td>'.h($r['last_renewal_date']??'—').'</td><td>'.(int)$r['renewal_count'].'</td><td>'.h(ucwords(str_replace('_',' ',$r['display_status']))).'</td></tr>';
+        if(!$serviceRows)$body.='<tr><td colspan="6" class="empty">No referred services have synced yet.</td></tr>';
+        $body.='</tbody></table></div></section>';
+        $stmt=$pdo->prepare('SELECT commission_type,base_amount,amount,currency,status,created_at FROM `'.$p.'commissions` WHERE affiliate_id=? ORDER BY id DESC LIMIT 10');
+        $stmt->execute([$a['id']]); $body.='<section class="card table-card"><div class="table-intro"><div><span class="eyebrow">EARNINGS</span><h3>Recent commissions</h3></div></div><div class="table-scroll"><table><thead><tr><th>Type</th><th>Order value</th><th>Commission</th><th>Status</th><th>Date</th></tr></thead><tbody>';
+        $commissionRows=$stmt->fetchAll();
+        foreach($commissionRows as $r)$body.='<tr><td>'.h(ucwords(str_replace('_',' ',$r['commission_type']))).'</td><td>'.h(number_format((float)$r['base_amount'],2).' '.$r['currency']).'</td><td><strong>'.h(number_format((float)$r['amount'],2).' '.$r['currency']).'</strong></td><td>'.h(ucwords(str_replace('_',' ',$r['status']))).'</td><td>'.h(date('d M Y',strtotime($r['created_at']))).'</td></tr>';
+        if(!$commissionRows)$body.='<tr><td colspan="5" class="empty">No commission records yet.</td></tr>';
+        $body.='</tbody></table></div></section>';
+        $withdrawals=$pdo->prepare('SELECT id,method,amount,currency,status,transaction_id,requested_at FROM `'.$p.'withdrawals` WHERE affiliate_id=? ORDER BY id DESC LIMIT 20');
+        $withdrawals->execute([$a['id']]);
+        $body.='<section class="card form-card"><span class="eyebrow">PAYOUTS</span><h3>Request a withdrawal</h3><p class="muted">Bangladesh bKash/Nagad manual payout. Minimum amount and available balance rules are enforced by the server.</p><form method="post">'.self::affiliateCsrf().'<input type="hidden" name="action" value="withdrawal_request"><div class="form-grid"><label>Payment method<select name="method" required><option value="bkash">bKash</option><option value="nagad">Nagad</option></select></label><label>Wallet mobile number<input name="account_number" inputmode="numeric" pattern="01[3-9][0-9]{8}" placeholder="01XXXXXXXXX" required></label><label>Amount (BDT)<input type="number" min="500" step="0.01" name="amount" required></label></div><button class="btn">Submit withdrawal request</button></form><div class="table-scroll"><table><thead><tr><th>Request</th><th>Method</th><th>Amount</th><th>Status</th><th>Transaction ID</th></tr></thead><tbody>';
+        $wdRows=$withdrawals->fetchAll();
+        foreach($wdRows as $w)$body.='<tr><td>#'.(int)$w['id'].'</td><td>'.h(strtoupper($w['method'])).'</td><td>'.h(number_format((float)$w['amount'],2).' '.$w['currency']).'</td><td>'.h(ucfirst($w['status'])).'</td><td>'.h($w['transaction_id']??'—').'</td></tr>';
+        if(!$wdRows)$body.='<tr><td colspan="5" class="empty">No withdrawal requests yet.</td></tr>';
+        $body.='</tbody></table></div></section>';
+        $nav='<header class="top"><a class="brand" href="/affiliate/dashboard"><span class="brand-mark">R</span><span>Affiliate<span class="brand-light">Portal</span></span></a><nav><a href="/affiliate/dashboard" aria-current="page">Dashboard</a></nav><form method="post" action="/affiliate/logout">'.self::affiliateCsrf().'<button class="logout">Sign out</button></form></header>';
         self::page('My affiliate account',$body,$nav);
     }
 
