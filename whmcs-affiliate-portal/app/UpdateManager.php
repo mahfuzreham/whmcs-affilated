@@ -94,7 +94,7 @@ final class UpdateManager
             }
 
             $tag = (string) ($release['tag_name'] ?? '');
-            if (!preg_match('/^v?(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:\\+[0-9A-Za-z.-]+)?$/', $tag)) {
+            if (!preg_match('/^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:\+[0-9A-Za-z.-]+)?$/', $tag)) {
                 continue;
             }
 
