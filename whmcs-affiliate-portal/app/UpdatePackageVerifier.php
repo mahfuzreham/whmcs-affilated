@@ -1,0 +1,138 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * Verifies a release manifest and ZIP archive without extracting or installing it.
+ * The trusted public key must be supplied by the installation's private config.
+ */
+final class UpdatePackageVerifier
+{
+    private const MAX_PACKAGE_BYTES = 104857600;
+    private const MAX_FILES = 10000;
+    private const MAX_UNCOMPRESSED_BYTES = 524288000;
+
+    public function __construct(private string $trustedPublicKeyPem)
+    {
+        if (trim($trustedPublicKeyPem) === '') {
+            throw new InvalidArgumentException('A pinned update public key is required.');
+        }
+    }
+
+    public function verify(string $manifestJson, string $signature, string $packagePath, string $expectedVersion): array
+    {
+        $manifest = json_decode($manifestJson, true, 32, JSON_THROW_ON_ERROR);
+        if (!is_array($manifest)) {
+            throw new RuntimeException('Update manifest must be a JSON object.');
+        }
+
+        $required = ['product_id', 'version', 'package', 'sha256', 'php_min'];
+        foreach ($required as $field) {
+            if (!isset($manifest[$field]) || !is_string($manifest[$field]) || $manifest[$field] === '') {
+                throw new RuntimeException('Update manifest is missing ' . $field . '.');
+            }
+        }
+        if ($manifest['product_id'] !== 'whmcs-affiliate-portal') {
+            throw new RuntimeException('Update manifest product does not match this application.');
+        }
+        if (!preg_match('/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:\+[0-9A-Za-z.-]+)?$/', $manifest['version'])) {
+            throw new RuntimeException('Update manifest version is invalid.');
+        }
+        if (!hash_equals($expectedVersion, $manifest['version'])) {
+            throw new RuntimeException('Update manifest version does not match the selected release.');
+        }
+        if (!preg_match('/^whmcs-affiliate-portal-[0-9A-Za-z.+-]+\.zip$/', $manifest['package'])) {
+            throw new RuntimeException('Update package filename is invalid.');
+        }
+        if (!preg_match('/^[a-f0-9]{64}$/i', $manifest['sha256'])) {
+            throw new RuntimeException('Update package checksum is invalid.');
+        }
+        if (version_compare(PHP_VERSION, $manifest['php_min'], '<')) {
+            throw new RuntimeException('This update requires PHP ' . $manifest['php_min'] . ' or newer.');
+        }
+
+        $publicKey = openssl_pkey_get_public($this->trustedPublicKeyPem);
+        if ($publicKey === false) {
+            throw new RuntimeException('The configured update public key is invalid.');
+        }
+        $signatureBytes = base64_decode($signature, true);
+        if ($signatureBytes === false) {
+            // Release workflow currently publishes the detached signature as raw binary.
+            $signatureBytes = $signature;
+        }
+        $verified = openssl_verify($manifestJson, $signatureBytes, $publicKey, OPENSSL_ALGO_SHA256);
+        if ($verified !== 1) {
+            throw new RuntimeException('Update manifest signature verification failed.');
+        }
+
+        if (!is_file($packagePath) || !is_readable($packagePath)) {
+            throw new RuntimeException('Update package is missing or unreadable.');
+        }
+        $size = filesize($packagePath);
+        if (!is_int($size) || $size < 1 || $size > self::MAX_PACKAGE_BYTES) {
+            throw new RuntimeException('Update package size is outside the allowed limit.');
+        }
+        $actualHash = hash_file('sha256', $packagePath);
+        if (!is_string($actualHash) || !hash_equals(strtolower($manifest['sha256']), strtolower($actualHash))) {
+            throw new RuntimeException('Update package checksum verification failed.');
+        }
+
+        $this->inspectArchive($packagePath);
+        return [
+            'product_id' => $manifest['product_id'],
+            'version' => $manifest['version'],
+            'package' => $manifest['package'],
+            'sha256' => strtolower($actualHash),
+            'size' => $size,
+            'verified_at' => gmdate('c'),
+        ];
+    }
+
+    private function inspectArchive(string $packagePath): void
+    {
+        if (!class_exists(ZipArchive::class)) {
+            throw new RuntimeException('PHP ZipArchive extension is required to verify update packages.');
+        }
+        $zip = new ZipArchive();
+        $opened = $zip->open($packagePath, ZipArchive::RDONLY);
+        if ($opened !== true) {
+            throw new RuntimeException('Update package is not a valid ZIP archive.');
+        }
+
+        try {
+            if ($zip->numFiles < 1 || $zip->numFiles > self::MAX_FILES) {
+                throw new RuntimeException('Update archive contains an invalid number of entries.');
+            }
+            $total = 0;
+            for ($i = 0; $i < $zip->numFiles; $i++) {
+                $stat = $zip->statIndex($i);
+                if (!is_array($stat) || !isset($stat['name'], $stat['size'])) {
+                    throw new RuntimeException('Update archive contains an unreadable entry.');
+                }
+                $name = str_replace('\\', '/', (string) $stat['name']);
+                if (
+                    $name === '' || str_starts_with($name, '/') ||
+                    preg_match('/^[A-Za-z]:/', $name) ||
+                    preg_match('#(^|/)\.\.?(/|$)#', $name) ||
+                    str_contains($name, "\0")
+                ) {
+                    throw new RuntimeException('Update archive contains an unsafe path.');
+                }
+                $total += max(0, (int) $stat['size']);
+                if ($total > self::MAX_UNCOMPRESSED_BYTES) {
+                    throw new RuntimeException('Update archive expands beyond the allowed size.');
+                }
+
+                $opsys = 0;
+                $attributes = 0;
+                if ($zip->getExternalAttributesIndex($i, $opsys, $attributes)) {
+                    $unixMode = ($attributes >> 16) & 0170000;
+                    if ($opsys === ZipArchive::OPSYS_UNIX && $unixMode === 0120000) {
+                        throw new RuntimeException('Update archive contains a symbolic link.');
+                    }
+                }
+            }
+        } finally {
+            $zip->close();
+        }
+    }
+}
