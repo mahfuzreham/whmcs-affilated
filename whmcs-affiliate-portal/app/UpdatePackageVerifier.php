@@ -113,9 +113,9 @@ final class UpdatePackageVerifier
                 if (!is_array($stat) || !isset($stat['name'], $stat['size'])) {
                     throw new RuntimeException('Update archive contains an unreadable entry.');
                 }
-                $name = str_replace('\\\\', '/', (string) $stat['name']);
+                $name = (string) $stat['name'];
                 if (
-                    $name === '' || str_starts_with($name, '/') ||
+                    $name === '' || str_contains($name, '\\\\') || str_starts_with($name, '/') ||
                     preg_match('/^[A-Za-z]:/', $name) ||
                     preg_match('#(^|/)\.\.?(/|$)#', $name) ||
                     str_contains($name, "\0")
