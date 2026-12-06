@@ -16,36 +16,47 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Validate tag and required tools
+
+      - name: Validate tag, changelog and signing key
+        id: meta
         shell: bash
+        env:
+          RELEASE_SIGNING_PRIVATE_KEY_B64: ${{ secrets.RELEASE_SIGNING_PRIVATE_KEY_B64 }}
         run: |
           set -euo pipefail
           VERSION="${GITHUB_REF_NAME#v}"
           [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          test -s "whmcs-affiliate-portal/CHANGELOG-AFFILIATE.md"
+          test -n "$RELEASE_SIGNING_PRIVATE_KEY_B64" || { echo "Missing RELEASE_SIGNING_PRIVATE_KEY_B64 secret"; exit 1; }
           command -v zip
           command -v openssl
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
       - name: Build distributable package
         shell: bash
         run: |
           set -euo pipefail
-          VERSION="${GITHUB_REF_NAME#v}"
+          VERSION="${{ steps.meta.outputs.version }}"
           mkdir -p dist/package
           git archive "$GITHUB_SHA" whmcs-affiliate-portal | tar -x -C dist/package
           ROOT="dist/package/whmcs-affiliate-portal"
+          test -d "$ROOT/app"
           rm -rf "$ROOT/storage/cache" "$ROOT/storage/logs" "$ROOT/storage/sessions" "$ROOT/storage/backups" "$ROOT/storage/uploads"
-          find "$ROOT/storage" -type f ! -name '.htaccess' -delete 2>/dev/null || true
+          if [ -d "$ROOT/storage" ]; then
+            find "$ROOT/storage" -type f ! -name '.htaccess' -delete
+          fi
           rm -rf "$ROOT/config" "$ROOT/vendor" "$ROOT/.git"
           (cd dist/package && zip -qr "../whmcs-affiliate-portal-$VERSION.zip" .)
           cd dist
           sha256sum "whmcs-affiliate-portal-$VERSION.zip" > "whmcs-affiliate-portal-$VERSION.zip.sha256"
+
       - name: Create manifest and detached signature
         env:
           RELEASE_SIGNING_PRIVATE_KEY_B64: ${{ secrets.RELEASE_SIGNING_PRIVATE_KEY_B64 }}
         shell: bash
         run: |
           set -euo pipefail
-          test -n "$RELEASE_SIGNING_PRIVATE_KEY_B64" || { echo "Missing RELEASE_SIGNING_PRIVATE_KEY_B64 secret"; exit 1; }
-          VERSION="${GITHUB_REF_NAME#v}"
+          VERSION="${{ steps.meta.outputs.version }}"
           PACKAGE="whmcs-affiliate-portal-$VERSION.zip"
           HASH="$(awk '{print $1}' "dist/$PACKAGE.sha256")"
           printf '{"product_id":"whmcs-affiliate-portal","version":"%s","release_date":"%s","minimum_updater_version":"1.0.0","php_min":"8.2.0","database_min":"5.7.0","package":"%s","sha256":"%s","migrations":[]}' "$VERSION" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$PACKAGE" "$HASH" > dist/manifest.json
@@ -54,13 +65,14 @@ jobs:
           openssl dgst -sha256 -sign /tmp/release-private.pem -out dist/manifest.json.sig dist/manifest.json
           rm -f /tmp/release-private.pem
           cp "whmcs-affiliate-portal/CHANGELOG-AFFILIATE.md" dist/CHANGELOG.md
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
           files: |
-            dist/whmcs-affiliate-portal-${{ github.ref_name }}.zip
-            dist/whmcs-affiliate-portal-${{ github.ref_name }}.zip.sha256
+            dist/whmcs-affiliate-portal-${{ steps.meta.outputs.version }}.zip
+            dist/whmcs-affiliate-portal-${{ steps.meta.outputs.version }}.zip.sha256
             dist/manifest.json
             dist/manifest.json.sig
             dist/CHANGELOG.md
