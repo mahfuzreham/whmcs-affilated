@@ -2,8 +2,8 @@
 declare(strict_types=1);
 
 /**
- * Verifies a release manifest and ZIP archive without extracting or installing it.
- * The trusted public key must be supplied by the installation's private config.
+ * Verifies a signed release manifest and ZIP archive without extracting it.
+ * The trusted public key must be supplied by installation configuration.
  */
 final class UpdatePackageVerifier
 {
@@ -25,8 +25,7 @@ final class UpdatePackageVerifier
             throw new RuntimeException('Update manifest must be a JSON object.');
         }
 
-        $required = ['product_id', 'version', 'package', 'sha256', 'php_min'];
-        foreach ($required as $field) {
+        foreach (['product_id', 'version', 'package', 'sha256', 'php_min'] as $field) {
             if (!isset($manifest[$field]) || !is_string($manifest[$field]) || $manifest[$field] === '') {
                 throw new RuntimeException('Update manifest is missing ' . $field . '.');
             }
@@ -37,18 +36,17 @@ final class UpdatePackageVerifier
         if (!preg_match('/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:\+[0-9A-Za-z.-]+)?$/', $manifest['version'])) {
             throw new RuntimeException('Update manifest version is invalid.');
         }
+        if (!preg_match('/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/', $manifest['php_min'])) {
+            throw new RuntimeException('Update manifest minimum PHP version is invalid.');
+        }
         if (!hash_equals($expectedVersion, $manifest['version'])) {
             throw new RuntimeException('Update manifest version does not match the selected release.');
         }
-        if (!preg_match('/^whmcs-affiliate-portal-[0-9A-Za-z.+-]+\.zip$/', $manifest['package'])) {
         if ($manifest['package'] !== 'whmcs-affiliate-portal-' . $manifest['version'] . '.zip') {
             throw new RuntimeException('Update package filename does not match its version.');
         }
         if (!preg_match('/^[a-f0-9]{64}$/i', $manifest['sha256'])) {
             throw new RuntimeException('Update package checksum is invalid.');
-        }
-        if (!preg_match('/^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)$/', $manifest['php_min'])) {\n            throw new RuntimeException('Update manifest minimum PHP version is invalid.');\n        }\n        if (!preg_match('/^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)$/', $manifest['php_min'])) {
-            throw new RuntimeException('Update manifest minimum PHP version is invalid.');
         }
         if (version_compare(PHP_VERSION, $manifest['php_min'], '<')) {
             throw new RuntimeException('This update requires PHP ' . $manifest['php_min'] . ' or newer.');
@@ -62,12 +60,12 @@ final class UpdatePackageVerifier
         if (!is_array($keyDetails) || ($keyDetails['type'] ?? null) !== OPENSSL_KEYTYPE_RSA || (int) ($keyDetails['bits'] ?? 0) < 2048) {
             throw new RuntimeException('The update signing key must be RSA with at least 2048 bits.');
         }
+
         $signatureBytes = base64_decode(trim($signature), true);
         if ($signatureBytes === false || $signatureBytes === '') {
             throw new RuntimeException('Update manifest signature encoding is invalid.');
         }
-        $verified = openssl_verify($manifestJson, $signatureBytes, $publicKey, OPENSSL_ALGO_SHA256);
-        if ($verified !== 1) {
+        if (openssl_verify($manifestJson, $signatureBytes, $publicKey, OPENSSL_ALGO_SHA256) !== 1) {
             throw new RuntimeException('Update manifest signature verification failed.');
         }
 
@@ -100,8 +98,7 @@ final class UpdatePackageVerifier
             throw new RuntimeException('PHP ZipArchive extension is required to verify update packages.');
         }
         $zip = new ZipArchive();
-        $opened = $zip->open($packagePath, ZipArchive::RDONLY);
-        if ($opened !== true) {
+        if ($zip->open($packagePath, ZipArchive::RDONLY) !== true) {
             throw new RuntimeException('Update package is not a valid ZIP archive.');
         }
 
@@ -116,7 +113,7 @@ final class UpdatePackageVerifier
                 if (!is_array($stat) || !isset($stat['name'], $stat['size'])) {
                     throw new RuntimeException('Update archive contains an unreadable entry.');
                 }
-                $name = str_replace('\\', '/', (string) $stat['name']);
+                $name = str_replace('\\\\', '/', (string) $stat['name']);
                 if (
                     $name === '' || str_starts_with($name, '/') ||
                     preg_match('/^[A-Za-z]:/', $name) ||
@@ -125,11 +122,13 @@ final class UpdatePackageVerifier
                 ) {
                     throw new RuntimeException('Update archive contains an unsafe path.');
                 }
+
                 $canonicalName = strtolower(rtrim($name, '/'));
                 if ($canonicalName === '' || isset($seenPaths[$canonicalName])) {
                     throw new RuntimeException('Update archive contains an empty or duplicate path.');
                 }
                 $seenPaths[$canonicalName] = true;
+
                 $entrySize = max(0, (int) $stat['size']);
                 $compressedSize = max(0, (int) ($stat['comp_size'] ?? 0));
                 if ($entrySize > 0 && ($compressedSize === 0 || $entrySize > $compressedSize * 200)) {
