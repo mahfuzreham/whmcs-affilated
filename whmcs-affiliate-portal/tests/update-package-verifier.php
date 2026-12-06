@@ -94,7 +94,7 @@ try {
     $backslashPath=$dir.'/whmcs-affiliate-portal-1.2.2.zip';
     $zip=new ZipArchive();
     $zip->open($backslashPath,ZipArchive::CREATE|ZipArchive::OVERWRITE);
-    $zip->addFromString('..\\\\outside.php','<?php');
+    $zip->addFromString('..\\outside.php','<?php');
     $zip->close();
     $backslashManifest=$manifest;
     $backslashManifest['sha256']=hash_file('sha256',$backslashPath);
