@@ -18,12 +18,14 @@ final class AffiliateAccounting
         return $v===false || $v===null ? $default : (string)$v;
     }
 
-    /** Idempotent commission per invoice line and type; hold duration is snapshotted per row. */
+    /** Idempotent commission per invoice line and type; this release pays out BDT only. */
     public function createCommission(array $x): int
     {
         foreach(['affiliate_id','referred_client_id','invoice_id','invoice_item_id','type','base_amount','currency'] as $k)
             if(!array_key_exists($k,$x)) throw new InvalidArgumentException("Missing {$k}");
         if(!in_array($x['type'],['first_purchase','renewal'],true)) throw new InvalidArgumentException('Invalid commission type');
+        $currency=strtoupper(trim((string)$x['currency']));
+        if($currency!=='BDT') throw new DomainException('Only BDT commissions are enabled; configure WHMCS client currency as BDT before commission creation.');
         $productId=(int)($x['product_id']??0);
         $rule=$this->pdo->prepare('SELECT first_rate,renewal_rate,hold_days,is_active FROM '.$this->table('product_commission_rules').' WHERE whmcs_product_id=? LIMIT 1');
         $rule->execute([$productId ?: null]); $r=$rule->fetch();
@@ -35,9 +37,9 @@ final class AffiliateAccounting
         if($base<=0 || (float)$rate<=0) return 0;
         $amount=round($base*(float)$rate/100,2);
         $st=$this->pdo->prepare('INSERT IGNORE INTO '.$this->table('commissions').'
-          (affiliate_id,referred_client_id,client_service_id,whmcs_invoice_id,whmcs_invoice_item_id,commission_type,base_amount,rate_percent,amount,currency,hold_days_snapshot,eligible_at,status)
-          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)');
-        $st->execute([(int)$x['affiliate_id'],(int)$x['referred_client_id'],$x['service_id']??null,(int)$x['invoice_id'],(int)$x['invoice_item_id'],$x['type'],$base,(float)$rate,$amount,strtoupper((string)$x['currency']),$hold,date('Y-m-d H:i:s',time()+$hold*86400),'on_hold']);
+          (affiliate_id,referred_client_id,client_service_id,whmcs_invoice_id,whmcs_invoice_item_id,commission_type,base_amount,source_amount,source_currency,fx_rate,fx_provider,fx_fetched_at,rate_percent,amount,currency,hold_days_snapshot,eligible_at,status)
+          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
+        $st->execute([(int)$x['affiliate_id'],(int)$x['referred_client_id'],$x['service_id']??null,(int)$x['invoice_id'],(int)$x['invoice_item_id'],$x['type'],$base,$x['source_amount']??$base,$x['source_currency']??$currency,$x['fx_rate']??1,$x['fx_provider']??'WHMCS',$x['fx_fetched_at']??date('Y-m-d H:i:s'),(float)$rate,$amount,$currency,$hold,date('Y-m-d H:i:s',time()+$hold*86400),'on_hold']);
         return (int)$this->pdo->lastInsertId();
     }
 
@@ -60,11 +62,6 @@ final class AffiliateAccounting
         return $count;
     }
 
-    /**
-     * Reverse commissions for a fully refunded WHMCS invoice.
-     * Already requested/paid commissions require manual finance review and are
-     * deliberately not mutated by this automatic path.
-     */
     public function reverseFullyRefundedInvoice(int $invoiceId): array
     {
         if ($invoiceId < 1) throw new InvalidArgumentException('Invalid invoice ID');
@@ -73,27 +70,19 @@ final class AffiliateAccounting
             $st=$this->pdo->prepare('SELECT * FROM '.$this->table('commissions').' WHERE whmcs_invoice_id=? ORDER BY id FOR UPDATE');
             $st->execute([$invoiceId]); $rows=$st->fetchAll();
             foreach ($rows as $row) {
-                if (in_array($row['status'], ['requested','paid'], true)) {
-                    throw new DomainException('Invoice has a commission already requested or paid; manual finance review is required.');
-                }
+                if (in_array($row['status'], ['requested','paid'], true)) throw new DomainException('Invoice has a commission already requested or paid; manual finance review is required.');
             }
             $reversed=0; $cancelled=0;
             foreach ($rows as $row) {
                 if ($row['status']==='on_hold') {
-                    $this->pdo->prepare('UPDATE '.$this->table('commissions').' SET status="cancelled",reversed_reason="WHMCS invoice fully refunded",updated_at=NOW() WHERE id=?')->execute([$row['id']]);
-                    $cancelled++;
+                    $this->pdo->prepare('UPDATE '.$this->table('commissions').' SET status="cancelled",reversed_reason="WHMCS invoice fully refunded",updated_at=NOW() WHERE id=?')->execute([$row['id']]); $cancelled++;
                 } elseif ($row['status']==='eligible') {
                     $this->pdo->prepare('UPDATE '.$this->table('commissions').' SET status="reversed",reversed_reason="WHMCS invoice fully refunded",updated_at=NOW() WHERE id=?')->execute([$row['id']]);
-                    $this->ledger((int)$row['affiliate_id'],'commission_reversal','commission',(int)$row['id'],-(float)$row['amount'],$row['currency'],'commission:'.$row['id'].':refund','Commission reversed after full invoice refund');
-                    $reversed++;
+                    $this->ledger((int)$row['affiliate_id'],'commission_reversal','commission',(int)$row['id'],-(float)$row['amount'],$row['currency'],'commission:'.$row['id'].':refund','Commission reversed after full invoice refund'); $reversed++;
                 }
             }
-            $this->pdo->commit();
-            return ['reversed'=>$reversed,'cancelled'=>$cancelled,'unchanged'=>count($rows)-$reversed-$cancelled];
-        } catch(Throwable $e) {
-            if($this->pdo->inTransaction()) $this->pdo->rollBack();
-            throw $e;
-        }
+            $this->pdo->commit(); return ['reversed'=>$reversed,'cancelled'=>$cancelled,'unchanged'=>count($rows)-$reversed-$cancelled];
+        } catch(Throwable $e) { if($this->pdo->inTransaction()) $this->pdo->rollBack(); throw $e; }
     }
 
     public function balance(int $affiliateId, string $currency='BDT'): float
@@ -111,12 +100,10 @@ final class AffiliateAccounting
         if($amount<$min || ($max>0 && $amount>$max)) throw new DomainException('Withdrawal amount is outside configured limits');
         $this->pdo->beginTransaction();
         try {
-            // Serialize requests per affiliate so concurrent submissions cannot overspend the wallet.
-            $accountLock=$this->pdo->prepare('SELECT id FROM '.$this->table('affiliates').' WHERE id=? FOR UPDATE');
-            $accountLock->execute([$affiliateId]);
+            $accountLock=$this->pdo->prepare('SELECT id FROM '.$this->table('affiliates').' WHERE id=? FOR UPDATE'); $accountLock->execute([$affiliateId]);
             if(!$accountLock->fetchColumn()) throw new DomainException('Affiliate account not found');
-            if($amount>$this->balance($affiliateId)) throw new DomainException('Insufficient available balance');
-            $st=$this->pdo->prepare('INSERT INTO '.$this->table('withdrawals').' (affiliate_id,method,account_number,amount,currency,status) VALUES (?,?,?,?, "BDT","pending")');
+            if($amount>$this->balance($affiliateId,'BDT')) throw new DomainException('Insufficient available BDT balance');
+            $st=$this->pdo->prepare('INSERT INTO '.$this->table('withdrawals').' (affiliate_id,method,account_number,amount,currency,status) VALUES (?,?,?,?,"BDT","pending")');
             $st->execute([$affiliateId,$method,$account,$amount]); $id=(int)$this->pdo->lastInsertId();
             $this->allocateEligibleCommissions($affiliateId,$id,$amount);
             $this->ledger($affiliateId,'withdrawal_hold','withdrawal',$id,-$amount,'BDT','withdrawal:'.$id.':hold','Withdrawal requested');
@@ -126,17 +113,16 @@ final class AffiliateAccounting
 
     private function allocateEligibleCommissions(int $affiliateId,int $withdrawalId,float $amount): void
     {
-        $st=$this->pdo->prepare('SELECT c.id,c.amount FROM '.$this->table('commissions').' c WHERE c.affiliate_id=? AND c.status="eligible" AND NOT EXISTS (SELECT 1 FROM '.$this->table('withdrawal_commissions').' w WHERE w.commission_id=c.id) ORDER BY c.id FOR UPDATE');
+        $st=$this->pdo->prepare('SELECT c.id,c.amount FROM '.$this->table('commissions').' c WHERE c.affiliate_id=? AND c.currency="BDT" AND c.status="eligible" AND NOT EXISTS (SELECT 1 FROM '.$this->table('withdrawal_commissions').' w WHERE w.commission_id=c.id) ORDER BY c.id FOR UPDATE');
         $st->execute([$affiliateId]); $left=$amount;
         foreach($st->fetchAll() as $c) {
             if($left<=0.0001) break;
             $take=min($left,(float)$c['amount']);
             if(abs($take-(float)$c['amount'])>0.0001) throw new DomainException('Withdrawal must use whole commission credits; request a supported amount');
             $this->pdo->prepare('INSERT INTO '.$this->table('withdrawal_commissions').' (withdrawal_id,commission_id,amount) VALUES (?,?,?)')->execute([$withdrawalId,$c['id'],$take]);
-            $this->pdo->prepare('UPDATE '.$this->table('commissions').' SET status="requested" WHERE id=?')->execute([$c['id']]);
-            $left-=$take;
+            $this->pdo->prepare('UPDATE '.$this->table('commissions').' SET status="requested" WHERE id=?')->execute([$c['id']]); $left-=$take;
         }
-        if($left>0.0001) throw new DomainException('Available balance does not match eligible commission credits');
+        if($left>0.0001) throw new DomainException('Available BDT balance does not match eligible BDT commission credits');
     }
 
     public function adminReview(int $withdrawalId,int $adminId,string $decision,?string $note=null): void
@@ -155,14 +141,12 @@ final class AffiliateAccounting
         } catch(Throwable $e) { if($this->pdo->inTransaction())$this->pdo->rollBack(); throw $e; }
     }
 
-    /** Mark paid only after manual payment and transaction evidence are provided by admin. */
     public function markPaid(int $withdrawalId,int $adminId,string $transactionId,?string $proofPath): void
     {
         if(trim($transactionId)==='') throw new InvalidArgumentException('Transaction ID is required');
         $this->pdo->beginTransaction();
         try {
-            $st=$this->pdo->prepare('SELECT * FROM '.$this->table('withdrawals').' WHERE id=? FOR UPDATE');
-            $st->execute([$withdrawalId]); $w=$st->fetch();
+            $st=$this->pdo->prepare('SELECT * FROM '.$this->table('withdrawals').' WHERE id=? FOR UPDATE'); $st->execute([$withdrawalId]); $w=$st->fetch();
             if(!$w || !in_array($w['status'],['approved','processing'],true)) throw new DomainException('Withdrawal must be approved/processing before marking paid');
             $this->pdo->prepare('UPDATE '.$this->table('withdrawals').' SET status="paid",transaction_id=?,proof_path=?,reviewed_by=?,paid_at=NOW(),updated_at=NOW() WHERE id=?')->execute([trim($transactionId),$proofPath,$adminId,$withdrawalId]);
             $this->pdo->prepare('UPDATE '.$this->table('commissions').' c JOIN '.$this->table('withdrawal_commissions').' wc ON wc.commission_id=c.id SET c.status="paid" WHERE wc.withdrawal_id=?')->execute([$withdrawalId]);
