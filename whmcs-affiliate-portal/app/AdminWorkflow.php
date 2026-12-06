@@ -92,6 +92,7 @@ final class AdminWorkflow
             if($w['status']==='pending') $body.='<form method="post" class="inline-form">'.$csrf.'<input type="hidden" name="action" value="withdrawal_review"><input type="hidden" name="withdrawal_id" value="'.(int)$w['id'].'"><input name="note" placeholder="Optional note"><button class="btn btn-small" name="decision" value="approved">Approve</button><button class="btn btn-small btn-secondary" name="decision" value="rejected">Reject</button></form>';
             elseif(in_array($w['status'],['approved','processing'],true)) $body.='<form method="post" enctype="multipart/form-data" class="inline-form">'.$csrf.'<input type="hidden" name="action" value="withdrawal_paid"><input type="hidden" name="withdrawal_id" value="'.(int)$w['id'].'"><input name="transaction_id" maxlength="80" placeholder="Payment transaction ID" required><input type="file" name="payment_proof" accept=".jpg,.jpeg,.png,.pdf"><button class="btn btn-small">Mark paid</button></form>';
             else $body.=$e($w['transaction_id'] ?? '—');
+            if(!empty($w['proof_path'])) $body.=' <a class="text-link" href="/admin/proof?id='.(int)$w['id'].'">View proof</a>';
             $body.='</td></tr>';
         }
         if (!$wds) $body.='<tr><td colspan="5" class="empty">No withdrawal requests yet.</td></tr>';
@@ -100,6 +101,24 @@ final class AdminWorkflow
         echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Manage workflows</title><link rel="stylesheet" href="/assets/admin.css"></head><body>'.$nav.'<main class="wrap"><div class="page-heading"><div><span class="eyebrow">WHMCS AFFILIATE PORTAL</span><h1>Manage workflows</h1></div></div>'.$body.'</main></body></html>';
     }
 
+
+
+    public static function servePaymentProof(array $cfg, int $adminId, int $withdrawalId): void
+    {
+        if($withdrawalId<1) { http_response_code(404); exit; }
+        $pdo=Db::connect($cfg['db']); $p=$cfg['db']['prefix'];
+        $st=$pdo->prepare('SELECT proof_path FROM `'.$p.'withdrawals` WHERE id=? LIMIT 1');
+        $st->execute([$withdrawalId]); $relative=$st->fetchColumn();
+        if(!is_string($relative) || !preg_match('#^storage/withdrawal-proofs/[a-f0-9]{40}\\.(jpg|png|pdf)$#',$relative)) { http_response_code(404); exit; }
+        $path=app_path($relative);
+        if(!is_file($path) || !is_readable($path)) { http_response_code(404); exit; }
+        $mime=(new finfo(FILEINFO_MIME_TYPE))->file($path);
+        if(!in_array($mime,['image/jpeg','image/png','application/pdf'],true)) { http_response_code(404); exit; }
+        header('Content-Type: '.$mime); header('Content-Length: '.(string)filesize($path));
+        header('Content-Disposition: inline; filename="withdrawal-proof-'.$withdrawalId.'.'.pathinfo($path,PATHINFO_EXTENSION).'"');
+        header('X-Content-Type-Options: nosniff'); header('Cache-Control: private, no-store');
+        readfile($path); exit;
+    }
 
     private static function storePaymentProof(): ?string
     {
