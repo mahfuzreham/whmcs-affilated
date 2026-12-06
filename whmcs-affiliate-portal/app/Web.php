@@ -39,6 +39,7 @@ final class Web
                 $admin = self::admin($cfg);
                 if ($uri === '/admin') { self::dashboard($cfg, $admin); return; }
                 if ($uri === '/admin/manage') { AdminWorkflow::run($cfg, $admin); return; }
+                if ($uri === '/admin/proof') { AdminWorkflow::servePaymentProof($cfg, (int)$admin['id'], (int)($_GET['id'] ?? 0)); return; }
                 if ($uri === '/admin/updates') { self::updates($cfg, $admin); return; }
                 if ($uri === '/admin/services') { self::services($cfg, $admin); return; }
                 if ($uri === '/admin/whmcs') { self::whmcs($cfg); return; }
