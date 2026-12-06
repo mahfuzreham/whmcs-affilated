@@ -75,6 +75,10 @@ final class AffiliateAccounting
         if($amount<$min || ($max>0 && $amount>$max)) throw new DomainException('Withdrawal amount is outside configured limits');
         $this->pdo->beginTransaction();
         try {
+            // Serialize requests per affiliate so concurrent submissions cannot overspend the wallet.
+            $accountLock=$this->pdo->prepare('SELECT id FROM '.$this->table('affiliates').' WHERE id=? FOR UPDATE');
+            $accountLock->execute([$affiliateId]);
+            if(!$accountLock->fetchColumn()) throw new DomainException('Affiliate account not found');
             if($amount>$this->balance($affiliateId)) throw new DomainException('Insufficient available balance');
             $st=$this->pdo->prepare('INSERT INTO '.$this->table('withdrawals').' (affiliate_id,method,account_number,amount,currency,status) VALUES (?,?,?,?, "BDT","pending")');
             $st->execute([$affiliateId,$method,$account,$amount]); $id=(int)$this->pdo->lastInsertId();
