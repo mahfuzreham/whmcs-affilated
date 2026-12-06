@@ -54,10 +54,9 @@ final class UpdatePackageVerifier
         if ($publicKey === false) {
             throw new RuntimeException('The configured update public key is invalid.');
         }
-        $signatureBytes = base64_decode($signature, true);
-        if ($signatureBytes === false) {
-            // Release workflow currently publishes the detached signature as raw binary.
-            $signatureBytes = $signature;
+        $signatureBytes = base64_decode(trim($signature), true);
+        if ($signatureBytes === false || $signatureBytes === '') {
+            throw new RuntimeException('Update manifest signature encoding is invalid.');
         }
         $verified = openssl_verify($manifestJson, $signatureBytes, $publicKey, OPENSSL_ALGO_SHA256);
         if ($verified !== 1) {
