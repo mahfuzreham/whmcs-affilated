@@ -21,7 +21,7 @@ final class UpdatePackageVerifier
     public function verify(string $manifestJson, string $signature, string $packagePath, string $expectedVersion): array
     {
         $manifest = json_decode($manifestJson, true, 32, JSON_THROW_ON_ERROR);
-        if (!is_array($manifest)) {
+        if (!is_array($manifest) || array_is_list($manifest)) {
             throw new RuntimeException('Update manifest must be a JSON object.');
         }
 
@@ -46,7 +46,7 @@ final class UpdatePackageVerifier
         if (!preg_match('/^[a-f0-9]{64}$/i', $manifest['sha256'])) {
             throw new RuntimeException('Update package checksum is invalid.');
         }
-        if (version_compare(PHP_VERSION, $manifest['php_min'], '<')) {
+        if (!preg_match('/^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)$/', $manifest['php_min'])) {\n            throw new RuntimeException('Update manifest minimum PHP version is invalid.');\n        }\n        if (version_compare(PHP_VERSION, $manifest['php_min'], '<')) {
             throw new RuntimeException('This update requires PHP ' . $manifest['php_min'] . ' or newer.');
         }
 
