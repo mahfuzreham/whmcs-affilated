@@ -95,3 +95,26 @@ credits; multi-currency wallets and FX conversion are not implemented.
 After installing, test each lifecycle action on a staging Hosting service and
 verify the corresponding `client_services` row. Also test a BDT invoice and a
 non-BDT invoice; confirm only the BDT invoice creates commission records.
+
+
+## USD invoice to BDT commission conversion (USDT rate)
+
+USD-denominated paid Hosting/Domain invoice lines are converted into BDT before
+commission calculation using the current Tether (USDT)/BDT price from CoinGecko's
+aggregated market-price API. The rate provider caches for 60 seconds, validates
+the provider's update timestamp (maximum age 10 minutes), and fails closed if
+the live rate is unavailable or stale. It does not silently use an old/manual
+rate. BDT invoices remain unchanged; other source currencies are skipped.
+
+Apply migration 006 before enabling this code. Each commission stores its
+original source amount/currency, applied FX rate, provider name and rate
+timestamp alongside the BDT commission base/amount for audit. The USD-to-BDT
+calculation is `USD invoice line amount × USDT/BDT rate`. This is an aggregated
+market reference price, not a guaranteed Binance P2P buy/sell execution quote;
+fees, spread and settlement rates may differ. CoinGecko's public API has rate
+limits, so the 60-second cache is intentional.
+
+On staging, verify a USD invoice produces a BDT commission and stores the
+source USD amount and FX snapshot; verify a BDT invoice remains unchanged;
+verify a non-BDT/non-USD invoice is skipped; and verify a stale/unavailable
+rate causes the event to fail safely without creating a commission.
