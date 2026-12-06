@@ -45,6 +45,7 @@ try {
     $json = json_encode($manifest, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
     if (!openssl_sign($json,$signature,$privatePem,OPENSSL_ALGO_SHA256)) throw new RuntimeException('Unable to sign test manifest.');
     $verifier = new UpdatePackageVerifier($publicPem);
+    $signature = base64_encode($signature);
     $result = $verifier->verify($json,$signature,$zipPath,'1.2.2');
     test_assert($result['version']==='1.2.2','valid signed package accepted');
     test_rejects(fn()=> $verifier->verify($json,$signature,$zipPath,'1.2.3'),'selected version mismatch');
@@ -58,7 +59,7 @@ try {
     $badHash['sha256']=str_repeat('0',64);
     $badHashJson=json_encode($badHash,JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR);
     openssl_sign($badHashJson,$badHashSignature,$privatePem,OPENSSL_ALGO_SHA256);
-    test_rejects(fn()=> $verifier->verify($badHashJson,$badHashSignature,$zipPath,'1.2.2'),'checksum mismatch rejected');
+    test_rejects(fn()=> $verifier->verify($badHashJson,base64_encode($badHashSignature),$zipPath,'1.2.2'),'checksum mismatch rejected');
 
     $traversalPath=$dir.'/whmcs-affiliate-portal-1.2.2.zip';
     $zip=new ZipArchive();
@@ -69,7 +70,7 @@ try {
     $traversalManifest['sha256']=hash_file('sha256',$traversalPath);
     $traversalJson=json_encode($traversalManifest,JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR);
     openssl_sign($traversalJson,$traversalSignature,$privatePem,OPENSSL_ALGO_SHA256);
-    test_rejects(fn()=> $verifier->verify($traversalJson,$traversalSignature,$traversalPath,'1.2.2'),'ZIP traversal path rejected');
+    test_rejects(fn()=> $verifier->verify($traversalJson,base64_encode($traversalSignature),$traversalPath,'1.2.2'),'ZIP traversal path rejected');
 
     echo "PASS: signed package accepted; version, signature, checksum and traversal attacks rejected.\n";
 } finally {
