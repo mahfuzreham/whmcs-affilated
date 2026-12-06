@@ -46,13 +46,20 @@ final class UpdatePackageVerifier
         if (!preg_match('/^[a-f0-9]{64}$/i', $manifest['sha256'])) {
             throw new RuntimeException('Update package checksum is invalid.');
         }
-        if (!preg_match('/^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)$/', $manifest['php_min'])) {\n            throw new RuntimeException('Update manifest minimum PHP version is invalid.');\n        }\n        if (version_compare(PHP_VERSION, $manifest['php_min'], '<')) {
+        if (!preg_match('/^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)$/', $manifest['php_min'])) {\n            throw new RuntimeException('Update manifest minimum PHP version is invalid.');\n        }\n        if (!preg_match('/^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)$/', $manifest['php_min'])) {
+            throw new RuntimeException('Update manifest minimum PHP version is invalid.');
+        }
+        if (version_compare(PHP_VERSION, $manifest['php_min'], '<')) {
             throw new RuntimeException('This update requires PHP ' . $manifest['php_min'] . ' or newer.');
         }
 
         $publicKey = openssl_pkey_get_public($this->trustedPublicKeyPem);
         if ($publicKey === false) {
             throw new RuntimeException('The configured update public key is invalid.');
+        }
+        $keyDetails = openssl_pkey_get_details($publicKey);
+        if (!is_array($keyDetails) || ($keyDetails['type'] ?? null) !== OPENSSL_KEYTYPE_RSA || (int) ($keyDetails['bits'] ?? 0) < 2048) {
+            throw new RuntimeException('The update signing key must be RSA with at least 2048 bits.');
         }
         $signatureBytes = base64_decode(trim($signature), true);
         if ($signatureBytes === false || $signatureBytes === '') {
@@ -102,6 +109,7 @@ final class UpdatePackageVerifier
                 throw new RuntimeException('Update archive contains an invalid number of entries.');
             }
             $total = 0;
+            $seenPaths = [];
             for ($i = 0; $i < $zip->numFiles; $i++) {
                 $stat = $zip->statIndex($i);
                 if (!is_array($stat) || !isset($stat['name'], $stat['size'])) {
@@ -116,7 +124,17 @@ final class UpdatePackageVerifier
                 ) {
                     throw new RuntimeException('Update archive contains an unsafe path.');
                 }
-                $total += max(0, (int) $stat['size']);
+                $canonicalName = strtolower(rtrim($name, '/'));
+                if ($canonicalName === '' || isset($seenPaths[$canonicalName])) {
+                    throw new RuntimeException('Update archive contains an empty or duplicate path.');
+                }
+                $seenPaths[$canonicalName] = true;
+                $entrySize = max(0, (int) $stat['size']);
+                $compressedSize = max(0, (int) ($stat['comp_size'] ?? 0));
+                if ($entrySize > 0 && ($compressedSize === 0 || $entrySize > $compressedSize * 200)) {
+                    throw new RuntimeException('Update archive contains an excessive compression ratio.');
+                }
+                $total += $entrySize;
                 if ($total > self::MAX_UNCOMPRESSED_BYTES) {
                     throw new RuntimeException('Update archive expands beyond the allowed size.');
                 }
