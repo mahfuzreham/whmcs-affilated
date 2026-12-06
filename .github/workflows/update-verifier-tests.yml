@@ -1,0 +1,38 @@
+name: Update verifier security tests
+
+on:
+  pull_request:
+    paths:
+      - 'whmcs-affiliate-portal/app/UpdatePackageVerifier.php'
+      - 'whmcs-affiliate-portal/tests/update-package-verifier.php'
+      - '.github/workflows/update-verifier-tests.yml'
+  push:
+    branches:
+      - main
+      - feature/signed-manual-updater
+
+permissions:
+  contents: read
+
+jobs:
+  verifier-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up PHP 8.3 with required extensions
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: openssl, zip
+          coverage: none
+
+      - name: Lint verifier and tests
+        run: |
+          php -l whmcs-affiliate-portal/app/UpdatePackageVerifier.php
+          php -l whmcs-affiliate-portal/tests/update-package-verifier.php
+
+      - name: Run update verifier security tests
+        working-directory: whmcs-affiliate-portal
+        run: php tests/update-package-verifier.php
