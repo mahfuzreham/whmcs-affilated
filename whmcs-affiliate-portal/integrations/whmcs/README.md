@@ -70,3 +70,28 @@ status to Refunded. They are intentionally not automatically prorated by this
 release; review them manually and do not assume a partial refund is reconciled.
 WHMCS documents `InvoiceRefunded` as the full invoice status-change event and
 `AddTransaction` as the transaction hook used for payments and refunds.
+
+
+## Service lifecycle synchronization and BDT payout guard
+
+Install `includes/hooks/affiliate_service_lifecycle.php` into WHMCS
+`includes/hooks/` beside the other integration hooks. Set the same absolute
+private portal config path. The hook synchronizes existing attributed Hosting
+service snapshots after `AfterModuleCreate`, `AfterModuleSuspend`,
+`AfterModuleUnsuspend`, `AfterModuleTerminate`, and
+`AfterModuleChangePackage`. It updates WHMCS/display status and service
+metadata; it does not create commissions. Domain lifecycle events are not
+covered by this hook and are refreshed when a paid domain invoice is processed.
+
+The paid-invoice sync now increments `renewal_count` and records
+`last_renewal_date` when the WHMCS next due date advances. It only creates
+commissions for BDT-denominated client invoices because the portal withdrawal
+methods (bKash/Nagad) and wallet request flow are BDT-only. Non-BDT invoice
+lines still synchronize service snapshots but are explicitly skipped for
+commission and included in the WHMCS activity log. No currency conversion is
+performed. Configure referred WHMCS clients in BDT before expecting commission
+credits; multi-currency wallets and FX conversion are not implemented.
+
+After installing, test each lifecycle action on a staging Hosting service and
+verify the corresponding `client_services` row. Also test a BDT invoice and a
+non-BDT invoice; confirm only the BDT invoice creates commission records.
