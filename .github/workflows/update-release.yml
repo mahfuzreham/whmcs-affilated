@@ -62,8 +62,9 @@ jobs:
           printf '{"product_id":"whmcs-affiliate-portal","version":"%s","release_date":"%s","minimum_updater_version":"1.0.0","php_min":"8.2.0","database_min":"5.7.0","package":"%s","sha256":"%s","migrations":[]}' "$VERSION" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$PACKAGE" "$HASH" > dist/manifest.json
           printf '%s' "$RELEASE_SIGNING_PRIVATE_KEY_B64" | base64 -d > /tmp/release-private.pem
           chmod 600 /tmp/release-private.pem
-          openssl dgst -sha256 -sign /tmp/release-private.pem -out dist/manifest.json.sig dist/manifest.json
-          rm -f /tmp/release-private.pem
+          openssl dgst -sha256 -sign /tmp/release-private.pem -out /tmp/manifest-signature.bin dist/manifest.json
+          base64 -w 0 /tmp/manifest-signature.bin > dist/manifest.json.sig
+          rm -f /tmp/release-private.pem /tmp/manifest-signature.bin
           cp "whmcs-affiliate-portal/CHANGELOG-AFFILIATE.md" dist/CHANGELOG.md
 
       - name: Publish GitHub Release
