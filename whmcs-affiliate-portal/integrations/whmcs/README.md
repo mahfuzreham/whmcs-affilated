@@ -8,3 +8,41 @@
 The hook validates active affiliate codes, keeps first-touch attribution for 30 days, records at most one visit per browser cookie per 30 minutes, stores an HMAC IP hash rather than raw IP, and never overwrites existing client attribution. Errors are logged in WHMCS Activity Log.
 
 Scope: ClientAreaPage and ClientAreaPageCart capture, plus ClientAdd client attribution. It does not calculate commissions, reconcile invoices/refunds, or synchronize services. Test on staging first; do not enable payouts based on this hook alone.
+
+
+## Paid invoice commission and service sync (additional hook)
+
+The optional `includes/hooks/affiliate_invoice_paid.php` hook listens to WHMCS
+`InvoicePaid`. It reads the paid invoice, its Hosting/Domain invoice lines,
+the related WHMCS service/domain records, and the referred-client attribution.
+It then upserts the portal's service snapshot and creates an idempotent
+commission for each qualifying positive invoice line. The first qualifying
+paid invoice is classified as `first_purchase`; later paid invoices are
+classified as `renewal`. Product-specific rules and hold-day snapshots are
+applied by the portal accounting layer.
+
+Before installing this hook:
+
+1. Back up the staging portal database and apply migrations 001–005 to staging.
+   Migration 005 creates the WHMCS event log and wallet ledger used by accounting.
+2. Keep the same private portal config path in both hook files, and confirm the
+   WHMCS PHP process can read it.
+3. Copy this file into WHMCS `includes/hooks/` alongside `affiliate_referral.php`.
+4. Pay a staging invoice for an already-attributed test client. Confirm one
+   `whmcs_event_log` row, expected `client_services` rows, and commission rows.
+5. Replay the hook/test event and confirm the unique event key prevents duplicate
+   processing. Failed events can be retried when the hook runs again.
+
+Important limitations:
+
+- Only positive Hosting and Domain invoice lines are handled. Addons, upgrades,
+  credit notes, refunds, chargebacks, taxes and partial refund allocation are
+  not automatically reconciled.
+- Refund/chargeback handling remains a release blocker. Do not enable real
+  withdrawals until a separate reconciliation workflow has been tested.
+- Currency is read from the WHMCS client's configured currency. Confirm that
+  portal payout rules and affiliate wallet currency handling match your setup.
+- This hook uses WHMCS local Capsule tables and standard table names. Validate
+  against the exact WHMCS version and custom schema on staging first.
+- This is not a production deployment instruction; do not install on live WHMCS
+  before staging sign-off.
