@@ -41,7 +41,8 @@ final class UpdatePackageVerifier
             throw new RuntimeException('Update manifest version does not match the selected release.');
         }
         if (!preg_match('/^whmcs-affiliate-portal-[0-9A-Za-z.+-]+\.zip$/', $manifest['package'])) {
-            throw new RuntimeException('Update package filename is invalid.');
+        if ($manifest['package'] !== 'whmcs-affiliate-portal-' . $manifest['version'] . '.zip') {
+            throw new RuntimeException('Update package filename does not match its version.');
         }
         if (!preg_match('/^[a-f0-9]{64}$/i', $manifest['sha256'])) {
             throw new RuntimeException('Update package checksum is invalid.');
