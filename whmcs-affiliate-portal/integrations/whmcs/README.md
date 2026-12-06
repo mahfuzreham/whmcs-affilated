@@ -46,3 +46,27 @@ Important limitations:
   against the exact WHMCS version and custom schema on staging first.
 - This is not a production deployment instruction; do not install on live WHMCS
   before staging sign-off.
+
+
+## Full invoice refund reversal (additional hook)
+
+The optional `includes/hooks/affiliate_invoice_refunded.php` listens to WHMCS
+`InvoiceRefunded`, which is triggered when an invoice status changes to
+Refunded. It cancels commissions still on hold and reverses eligible commissions
+with a matching negative wallet-ledger entry. The operation is transactional
+and idempotent per invoice event.
+
+If any commission for that invoice is already in a withdrawal request or marked
+paid, the automatic reversal stops and logs a finance-review error rather than
+silently changing payout records. Failed or abandoned events can be retried.
+
+Install this hook beside the referral and paid-invoice hooks after migration 005.
+Test on staging with both a full refund before commission release and a full
+refund after commission release. Confirm that replaying the same refund event
+does not create a second ledger reversal.
+
+Partial refunds and transaction reversals do not necessarily change the invoice
+status to Refunded. They are intentionally not automatically prorated by this
+release; review them manually and do not assume a partial refund is reconciled.
+WHMCS documents `InvoiceRefunded` as the full invoice status-change event and
+`AddTransaction` as the transaction hook used for payments and refunds.
