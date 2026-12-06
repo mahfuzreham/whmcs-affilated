@@ -47,7 +47,13 @@ $syncPaidInvoice = static function (array $vars) use ($config, $prefix): void {
         $payloadHash = hash('sha256', json_encode(['invoice_id'=>$invoiceId,'client_id'=>(int)$invoice->userid], JSON_THROW_ON_ERROR));
         $event->execute([$eventKey,'InvoicePaid',(int)$invoice->userid,$invoiceId,$payloadHash]);
         if ($event->rowCount() === 0) {
-            $retry = $pdo->prepare('UPDATE `' . $prefix . 'whmcs_event_log` SET processing_status="received",error_message=NULL,received_at=NOW(),processed_at=NULL WHERE event_key=? AND processing_status="failed"');
+            // Recover failed runs and events abandoned by a PHP timeout/crash.
+            // The guarded update prevents two concurrent callbacks from both
+            // taking over a recently received event.
+            $retry = $pdo->prepare('UPDATE `' . $prefix . 'whmcs_event_log`
+                SET processing_status="received",error_message=NULL,received_at=NOW(),processed_at=NULL
+                WHERE event_key=? AND (processing_status="failed"
+                    OR (processing_status="received" AND received_at < DATE_SUB(NOW(), INTERVAL 5 MINUTE)))');
             $retry->execute([$eventKey]);
             if ($retry->rowCount() === 0) return;
         }
