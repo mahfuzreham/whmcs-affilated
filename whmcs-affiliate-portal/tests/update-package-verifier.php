@@ -83,7 +83,7 @@ try {
     $traversalPath=$dir.'/whmcs-affiliate-portal-1.2.2.zip';
     $zip=new ZipArchive();
     $zip->open($traversalPath,ZipArchive::CREATE|ZipArchive::OVERWRITE);
-    $zip->addFromString('..\\outside.php','<?php');
+    $zip->addFromString('../outside.php','<?php');
     $zip->close();
     $traversalManifest=$manifest;
     $traversalManifest['sha256']=hash_file('sha256',$traversalPath);
