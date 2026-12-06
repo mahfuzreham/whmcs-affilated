@@ -29,7 +29,7 @@ if (!Db::validPrefix($prefix)) {
     return;
 }
 
-$syncPaidInvoice = static function (array $vars) use ($config, $prefix): void {
+$syncPaidInvoice = static function (array $vars) use ($config, $prefix, $portalRoot): void {
     $invoiceId = (int) ($vars['invoiceid'] ?? $vars['invoice_id'] ?? 0);
     if ($invoiceId < 1) return;
 
@@ -144,7 +144,8 @@ $syncPaidInvoice = static function (array $vars) use ($config, $prefix): void {
             } elseif ($currency !== 'BDT') {
                 $currencySkipped++;
                 continue;
-            }\n            $commissionId = $accounting->createCommission([
+            }
+            $commissionId = $accounting->createCommission([
                 'affiliate_id'=>(int)$referred['affiliate_id'],
                 'referred_client_id'=>(int)$referred['id'],
                 'service_id'=>$portalServiceId ?: null,
