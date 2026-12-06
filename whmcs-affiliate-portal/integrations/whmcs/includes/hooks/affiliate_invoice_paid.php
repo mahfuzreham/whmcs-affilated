@@ -76,7 +76,7 @@ $syncPaidInvoice = static function (array $vars) use ($config, $prefix): void {
         $items = $capsule::table('tblinvoiceitems')->where('invoiceid', $invoiceId)->orderBy('id')->get();
         $accounting = new AffiliateAccounting($pdo, $prefix);
         $firstPurchase = empty($referred['first_purchase_at']);
-        $created = 0;
+        $created = 0;\n        $currencySkipped = 0;
 
         foreach ($items as $item) {
             $kind = strtolower((string)$item->type);
@@ -121,13 +121,13 @@ $syncPaidInvoice = static function (array $vars) use ($config, $prefix): void {
             $upsert = $pdo->prepare('INSERT INTO `' . $prefix . 'client_services`
                 (referred_client_id,affiliate_id,whmcs_service_id,service_kind,service_type,whmcs_product_id,service_name,domain_name,registration_date,next_due_date,whmcs_status,display_status,last_synced_at)
                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,NOW())
-                ON DUPLICATE KEY UPDATE referred_client_id=VALUES(referred_client_id),affiliate_id=VALUES(affiliate_id),service_type=VALUES(service_type),whmcs_product_id=VALUES(whmcs_product_id),service_name=VALUES(service_name),domain_name=VALUES(domain_name),registration_date=COALESCE(VALUES(registration_date),registration_date),next_due_date=COALESCE(VALUES(next_due_date),next_due_date),whmcs_status=VALUES(whmcs_status),display_status=VALUES(display_status),last_synced_at=NOW()');
+                ON DUPLICATE KEY UPDATE referred_client_id=VALUES(referred_client_id),affiliate_id=VALUES(affiliate_id),service_type=VALUES(service_type),whmcs_product_id=VALUES(whmcs_product_id),service_name=VALUES(service_name),domain_name=VALUES(domain_name),registration_date=COALESCE(VALUES(registration_date),registration_date),last_renewal_date=IF(next_due_date IS NOT NULL AND VALUES(next_due_date)>next_due_date,CURDATE(),last_renewal_date),renewal_count=renewal_count+IF(next_due_date IS NOT NULL AND VALUES(next_due_date)>next_due_date,1,0),next_due_date=COALESCE(VALUES(next_due_date),next_due_date),whmcs_status=VALUES(whmcs_status),display_status=VALUES(display_status),last_synced_at=NOW()');
             $upsert->execute([(int)$referred['id'],(int)$referred['affiliate_id'],$serviceId,$serviceKind,$serviceType,$productId ?: null,$serviceName,$domain ?: null,$registration,$due,$status,$display]);
             $serviceLookup = $pdo->prepare('SELECT id FROM `' . $prefix . 'client_services` WHERE service_kind=? AND whmcs_service_id=?');
             $serviceLookup->execute([$serviceKind,$serviceId]);
             $portalServiceId = (int)$serviceLookup->fetchColumn();
 
-            $commissionId = $accounting->createCommission([
+            if ($currency !== 'BDT') {\n                $currencySkipped++;\n                continue; // Wallet withdrawals are BDT-only; never mix currencies or apply an implicit FX rate.\n            }\n            $commissionId = $accounting->createCommission([
                 'affiliate_id'=>(int)$referred['affiliate_id'],
                 'referred_client_id'=>(int)$referred['id'],
                 'service_id'=>$portalServiceId ?: null,
@@ -144,7 +144,7 @@ $syncPaidInvoice = static function (array $vars) use ($config, $prefix): void {
             $pdo->prepare('UPDATE `' . $prefix . 'referred_clients` SET first_purchase_at=COALESCE(first_purchase_at,NOW()) WHERE id=?')->execute([(int)$referred['id']]);
         }
         $pdo->prepare('UPDATE `' . $prefix . 'whmcs_event_log` SET processing_status="processed",processed_at=NOW() WHERE event_key=?')->execute([$eventKey]);
-        logActivity('Affiliate invoice sync completed for invoice #' . $invoiceId . '; commissions created: ' . $created . '.');
+        logActivity('Affiliate invoice sync completed for invoice #' . $invoiceId . '; commissions created: ' . $created . '; non-BDT lines skipped: ' . $currencySkipped . '.');
     } catch (Throwable $e) {
         try {
             if (isset($pdo) && $pdo instanceof PDO) {
