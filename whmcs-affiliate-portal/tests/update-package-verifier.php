@@ -50,6 +50,25 @@ try {
     test_assert($result['version']==='1.2.2','valid signed package accepted');
     test_rejects(fn()=> $verifier->verify($json,$signature,$zipPath,'1.2.3'),'selected version mismatch');
 
+    $wrongPackage = $manifest;
+    $wrongPackage['package'] = 'whmcs-affiliate-portal-9.9.9.zip';
+    $wrongPackageJson = json_encode($wrongPackage, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+    openssl_sign($wrongPackageJson, $wrongPackageSignature, $privatePem, OPENSSL_ALGO_SHA256);
+    test_rejects(fn()=> $verifier->verify($wrongPackageJson, base64_encode($wrongPackageSignature), $zipPath, '1.2.2'), 'package filename must match manifest version');
+
+    $badPhpMinimum = $manifest;
+    $badPhpMinimum['php_min'] = 'not-a-version';
+    $badPhpJson = json_encode($badPhpMinimum, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+    openssl_sign($badPhpJson, $badPhpSignature, $privatePem, OPENSSL_ALGO_SHA256);
+    test_rejects(fn()=> $verifier->verify($badPhpJson, base64_encode($badPhpSignature), $zipPath, '1.2.2'), 'invalid PHP minimum version rejected');
+
+    $weakKey = openssl_pkey_new(['private_key_type'=>OPENSSL_KEYTYPE_RSA,'private_key_bits'=>1024]);
+    if ($weakKey !== false) {
+        $weakDetails = openssl_pkey_get_details($weakKey);
+        $weakVerifier = new UpdatePackageVerifier($weakDetails['key']);
+        test_rejects(fn()=> $weakVerifier->verify($json, $signature, $zipPath, '1.2.2'), 'RSA keys below 2048 bits rejected');
+    }
+
     $tampered = $manifest;
     $tampered['version']='1.2.3';
     $tamperedJson=json_encode($tampered,JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR);
