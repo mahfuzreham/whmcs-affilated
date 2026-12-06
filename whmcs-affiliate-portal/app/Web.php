@@ -38,6 +38,7 @@ final class Web
             if (str_starts_with($uri, '/admin')) {
                 $admin = self::admin($cfg);
                 if ($uri === '/admin') { self::dashboard($cfg, $admin); return; }
+                if ($uri === '/admin/updates') { self::updates($cfg, $admin); return; }
                 if ($uri === '/admin/whmcs') { self::whmcs($cfg); return; }
                 if ($uri === '/admin/affiliates') { self::affiliates($cfg, $admin); return; }
                 if ($uri === '/admin/commissions') { self::commissions($cfg, $admin); return; }
@@ -100,6 +101,7 @@ final class Web
             '/admin/commissions' => 'Commissions',
             '/admin/withdrawals' => 'Withdrawals',
             '/admin/whmcs' => 'WHMCS settings',
+            '/admin/updates' => 'Updates',
         ];
         $html = '<header class="top"><a class="brand" href="/admin"><span class="brand-mark">R</span><span>Affiliate<span class="brand-light">Portal</span></span></a><nav>';
         foreach ($links as $url => $label) {
@@ -502,4 +504,53 @@ final class Web
         $body .= '<form method="post">' . self::csrf() . '<label>WHMCS system URL<input type="url" name="url" value="' . h($url) . '" placeholder="https://billing.example.com" required></label><label>API Identifier<input name="identifier" value="' . h($identifier) . '" autocomplete="off" required></label><label>API Secret<input type="password" name="secret" autocomplete="new-password" placeholder="Enter secret to verify and save" required></label><button class="btn">Verify and save connection</button></form></section>';
         self::page('WHMCS integration', $body, self::nav($admin));
     }
+
+    /**
+     * Read-only stable release checker. No application or database files are changed.
+     */
+    private static function updates(array $cfg, array $admin): void
+    {
+        self::session();
+        $owner = (string) ($cfg['updates']['owner'] ?? 'mahfuzreham');
+        $repository = (string) ($cfg['updates']['repository'] ?? 'whmcs-affilated');
+        $service = new UpdateManager($owner, $repository, app_path('storage'));
+        $error = '';
+        $refresh = false;
+        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            if (!self::ok()) {
+                $error = 'Your session expired. Please reload and try again.';
+            } elseif (($_POST['action'] ?? '') === 'check') {
+                $refresh = true;
+            }
+        }
+        $result = null;
+        if ($error === '') {
+            try {
+                $result = $service->latestStable($refresh);
+            } catch (Throwable $e) {
+                $error = $e->getMessage();
+                Logger::log('updates', 'warning', $error);
+            }
+        }
+        $latest = is_array($result['release'] ?? null) ? $result['release'] : null;
+        $comparison = $latest ? UpdateManager::compare(APP_VERSION, (string) $latest['version']) : 0;
+        $body = '<section class="card form-card"><div class="card-heading"><div><span class="eyebrow">RELEASE CHANNEL</span><h3>Stable releases</h3></div><span class="status neutral">Manual updates only</span></div>';
+        $body .= '<p class="muted">Installed version <strong>' . h(APP_VERSION) . '</strong>. This page checks published GitHub Releases only. Checking is read-only; it never changes application files or the database.</p>';
+        if ($error !== '') $body .= '<div class="alert err">' . h($error) . '</div>';
+        if ($latest) {
+            $body .= '<div class="update-summary"><p><span class="muted">Latest stable release</span><br><strong>' . h($latest['name']) . '</strong> <code>' . h($latest['version']) . '</code></p>';
+            $body .= '<p class="muted">Published: ' . h($latest['published_at'] ?: 'Not provided') . '</p>';
+            $body .= '<p><span class="status ' . ($comparison > 0 ? 'good' : 'neutral') . '">' . ($comparison > 0 ? 'Update available' : ($comparison === 0 ? 'Up to date' : 'Installed version is newer')) . '</span></p>';
+            if (!empty($latest['html_url']) && str_starts_with($latest['html_url'], 'https://github.com/')) $body .= '<p><a class="text-link" href="' . h($latest['html_url']) . '" target="_blank" rel="noopener noreferrer">View release notes on GitHub</a></p>';
+            if ($latest['body'] !== '') $body .= '<div class="release-notes"><h4>Release notes</h4><pre>' . h($latest['body']) . '</pre></div>';
+            $body .= '</div>';
+        } elseif ($error === '') {
+            $body .= '<p class="muted">No published stable release was found.</p>';
+        }
+        if ($result) $body .= '<p class="muted">Last checked: ' . h($result['checked_at']) . ' (UTC)</p>';
+        $body .= '<form method="post">' . self::csrf() . '<input type="hidden" name="action" value="check"><button class="btn">Check for updates</button></form>';
+        $body .= '<div class="alert">The update installer, signed package verification, backup/restore and one-click update are not enabled yet. Do not upload or replace application files from this screen.</div></section>';
+        self::page('Product updates', $body, self::nav($admin));
+    }
+
 }
