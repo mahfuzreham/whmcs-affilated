@@ -1,6 +1,13 @@
 <?php
 declare(strict_types=1);
 final class LandingPage {
+
+ public static function brandCss(array $cfg): void {
+  $pdo=Db::connect($cfg['db']); $p=$cfg['db']['prefix'];
+  $color=Db::getSetting($pdo,$p,'brand_primary_color')??'#5548e8';
+  if(!preg_match('/^#[0-9a-fA-F]{6}$/',$color))$color='#5548e8';
+  header('Content-Type: text/css; charset=utf-8'); header('Cache-Control: public, max-age=300'); echo ':root{--brand:'.$color.'}';
+ }
  public static function render(array $cfg): void {
   $pdo=Db::connect($cfg['db']); $p=$cfg['db']['prefix'];
   $g=static fn($k,$d)=>Db::getSetting($pdo,$p,'brand_'.$k)??$d;
@@ -14,7 +21,7 @@ final class LandingPage {
   $cards=''; foreach($services as [$icon,$label,$copy])$cards.='<article class="service"><span>'.$e($icon).'</span><h3>'.$e($label).'</h3><p>'.$e($copy).'</p></article>';
   $brand=$logo!==''?'<img src="'.$e($logo).'" alt="'.$e($name).'">':'<b class="mark">H</b>';
   header('Content-Type: text/html; charset=utf-8');
-  echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="'.$e($desc).'"><title>'.$e($name).' | Hosting Partner Programme</title><link rel="stylesheet" href="/assets/landing.css"></head><body style="--brand:'.$e($color).'">
+  echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="'.$e($desc).'"><title>'.$e($name).' | Hosting Partner Programme</title><link rel="stylesheet" href="/assets/landing.css"><link rel="stylesheet" href="/brand.css"></head><body>
   <header><a class="brand" href="/">'.$brand.'<span>'.$e($name).'<small>HOSTING PARTNER PROGRAMME</small></span></a><nav><a href="#services">Services</a><a href="#steps">How it works</a><a href="#commission">Commission</a></nav><div><a class="login" href="/affiliate/login">'.$e($login).'</a><a class="button small" href="/affiliate/register">Join now</a></div></header>
   <main><section class="hero"><div><label>● HOSTING PARTNER PROGRAMME</label><h1>'.$e($title).'</h1><p>'.$e($desc).'</p><div class="actions"><a class="button" href="/affiliate/register">'.$e($cta).' →</a><a class="outline" href="/affiliate/login">'.$e($login).'</a></div><aside>✓ Referral tracking　 ✓ Transparent commissions　 ✓ Local payouts</aside></div><div class="visual"><div class="server"><small>HOSTING NETWORK</small><div>🟢　Shared Hosting <b>Online</b></div><div>🟢　Cloud VPS <b>Online</b></div><div>🟢　Dedicated Server <b>Online</b></div><section><small>FIRST QUALIFYING SALE</small><strong>50%</strong><span>Partner commission</span></section></div><i class="bubble one">⚡ Reliable hosting</i><i class="bubble two">↗ Recurring rewards</i></div></section>
   <section class="stats"><div><strong>50%</strong><span>First qualifying purchase</span></div><div><strong>10%</strong><span>Eligible renewals</span></div><div><strong>৳500</strong><span>Minimum withdrawal</span></div><div><strong>24/7</strong><span>Dashboard access</span></div></section>
