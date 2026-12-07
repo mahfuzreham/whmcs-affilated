@@ -28,6 +28,7 @@ final class Web
         date_default_timezone_set($cfg['app']['timezone'] ?? 'Asia/Dhaka');
 
         try {
+            if ($uri === '/brand.css') { LandingPage::brandCss($cfg); return; }
             if ($uri === '/') { LandingPage::render($cfg); return; }
             if ($uri === '/admin/login') { self::login($cfg); return; }
             if ($uri === '/admin/logout') { self::logout(); return; }
