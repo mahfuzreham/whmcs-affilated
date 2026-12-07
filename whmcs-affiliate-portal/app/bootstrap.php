@@ -6,7 +6,7 @@ defined('BASE_PATH') || define('BASE_PATH', dirname(__DIR__));
 const APP_NAME = 'WHMCS Affiliate Portal';
 const APP_VERSION = '1.2.1';
 const MIN_PHP = '8.2.0';
-foreach (['Logger','Crypto','Db','Migrator','WhmcsClient','AffiliateAccounting','UpdateManager','UpdatePackageVerifier','AdminWorkflow'] as $class) {
+foreach (['Logger','Crypto','Db','Migrator','WhmcsClient','AffiliateAccounting','UpdateManager','UpdatePackageVerifier','AdminWorkflow','LandingPage','BrandingAdmin'] as $class) {
     $file = __DIR__ . '/' . $class . '.php';
     if (is_file($file)) require_once $file;
 }
@@ -54,7 +54,7 @@ function app_start_session(string $name): void {
 }
 function app_send_security_headers(): void {
     header('X-Frame-Options: DENY'); header('X-Content-Type-Options: nosniff'); header('Referrer-Policy: no-referrer');
-    header("Content-Security-Policy: default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'self'");
+    header("Content-Security-Policy: default-src 'self'; img-src 'self' data: https:; style-src 'self'; script-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'self'");
     header('Cache-Control: no-store, no-cache, must-revalidate'); header('Pragma: no-cache');
     if (app_is_https()) header('Strict-Transport-Security: max-age=15552000');
 }

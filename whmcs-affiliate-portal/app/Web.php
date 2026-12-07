@@ -28,16 +28,15 @@ final class Web
         date_default_timezone_set($cfg['app']['timezone'] ?? 'Asia/Dhaka');
 
         try {
-            if ($uri === '/') {
-                self::page('WHMCS Affiliate Portal', '<section class="hero"><span class="eyebrow">PARTNER PROGRAM</span><h2>Grow with us.</h2><p>Manage referrals, track commissions and follow your payout requests from one place.</p><div class="hero-actions"><a class="btn" href="/affiliate/register">Become an affiliate</a><a class="btn btn-secondary" href="/affiliate/login">Affiliate sign in</a><a class="text-link" href="/admin/login">Administrator access</a></div></section>');
-                return;
-            }
+            if ($uri === '/brand.css') { LandingPage::brandCss($cfg); return; }
+            if ($uri === '/') { LandingPage::render($cfg); return; }
             if ($uri === '/admin/login') { self::login($cfg); return; }
             if ($uri === '/admin/logout') { self::logout(); return; }
 
             if (str_starts_with($uri, '/admin')) {
                 $admin = self::admin($cfg);
                 if ($uri === '/admin') { self::dashboard($cfg, $admin); return; }
+                if ($uri === '/admin/branding') { BrandingAdmin::run($cfg, $admin); return; }
                 if ($uri === '/admin/manage') { AdminWorkflow::run($cfg, $admin); return; }
                 if ($uri === '/admin/proof') { AdminWorkflow::servePaymentProof($cfg, (int)$admin['id'], (int)($_GET['id'] ?? 0)); return; }
                 if ($uri === '/admin/updates') { self::updates($cfg, $admin); return; }
@@ -100,6 +99,7 @@ final class Web
     {
         $links = [
             '/admin' => 'Overview',
+            '/admin/branding' => 'Branding',
             '/admin/affiliates' => 'Affiliates',
             '/admin/services' => 'Services',
             '/admin/manage' => 'Manage workflows',
