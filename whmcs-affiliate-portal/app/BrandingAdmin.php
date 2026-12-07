@@ -14,7 +14,7 @@ final class BrandingAdmin {
    else{
     foreach($fields as $k=>$label)$v[$k]=trim((string)($_POST[$k]??''));
     $limits=['name'=>80,'logo_url'=>500,'primary_color'=>7,'hero_title'=>150,'hero_subtitle'=>320,'cta_text'=>60,'login_text'=>40,'contact_email'=>190];
-    foreach($limits as $k=>$n)$v[$k]=mb_substr($v[$k],0,$n);
+    foreach($limits as $k=>$n)$v[$k]=substr($v[$k],0,$n);
     if($v['name']===''||!preg_match('/^#[0-9a-fA-F]{6}$/',$v['primary_color']))$err='Brand name and valid HEX color are required.';
     elseif($v['logo_url']!==''&&(!filter_var($v['logo_url'],FILTER_VALIDATE_URL)||strtolower((string)parse_url($v['logo_url'],PHP_URL_SCHEME))!=='https'))$err='Logo must be a valid HTTPS URL.';
     elseif($v['contact_email']!==''&&!filter_var($v['contact_email'],FILTER_VALIDATE_EMAIL))$err='Enter a valid contact email.';
