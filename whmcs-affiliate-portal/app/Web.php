@@ -379,9 +379,17 @@ final class Web
                         }
                         if ($code === '') throw new RuntimeException('Could not generate a unique referral code.');
                         $publicRef = 'AF'.strtoupper(bin2hex(random_bytes(5)));
-                        $insert = $pdo->prepare('INSERT INTO `'.self::$prefix.'affiliates` (public_ref,full_name,email,password_hash,phone,referral_code,status) VALUES (?,?,?,?,?,?, "pending")');
+                        $parentCode = strtoupper(trim((string)($_GET['ref'] ?? '')));
+                        $parentId = null;
+                        if ($parentCode !== '' && preg_match('/^[A-Z0-9]{6,32}$/', $parentCode)) {
+                            $parentQuery = $pdo->prepare('SELECT id FROM `'.self::$prefix.'affiliates` WHERE referral_code=? AND status="active" LIMIT 1');
+                            $parentQuery->execute([$parentCode]);
+                            $parentValue = $parentQuery->fetchColumn();
+                            if ($parentValue !== false) $parentId = (int)$parentValue;
+                        }
+                        $insert = $pdo->prepare('INSERT INTO `'.self::$prefix.'affiliates` (public_ref,full_name,email,password_hash,phone,referral_code,parent_affiliate_id,status) VALUES (?,?,?,?,?,?,?, "pending")');
                         try {
-                            $insert->execute([$publicRef,$name,$email,password_hash($password,PASSWORD_DEFAULT),$phone !== '' ? $phone : null,$code]);
+                            $insert->execute([$publicRef,$name,$email,password_hash($password,PASSWORD_DEFAULT),$phone !== '' ? $phone : null,$code,$parentId]);
                             $success = 'Your application has been submitted. An administrator must approve your account before you can sign in.';
                         } catch (PDOException $e) {
                             if ((string)$e->getCode() === '23000') $error = 'This email or referral identity is already registered.';
