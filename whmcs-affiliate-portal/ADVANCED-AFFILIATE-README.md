@@ -60,7 +60,7 @@ The cleanup command must run only from CLI; do not make it web-accessible. It de
 ## First admin configuration
 
 - Verify portal URL, HTTPS, DB prefix and WHMCS connection.
-- Confirm `tracking_cookie_domain` matches your shared subdomains (default `.example.com`).
+- Confirm `tracking_cookie_domain` matches your shared subdomains (default blank (host-only cookie); configure `.example.com` only when appropriate).
 - Review `attribution_window_days` (default 90), `hybrid_commission_owner` and `coupon_attribution_priority`.
 - Set up affiliate levels and parent/upline rates.
 - Create a test coupon, short link, target campaign and task.
