@@ -5,8 +5,7 @@ declare(strict_types=1);
  * WHMCS invoice-paid synchronizer.
  *
  * Install beside affiliate_referral.php in WHMCS/includes/hooks/.
- * Requires portal migration 005 and the referral hook. This hook only creates
- * commissions from paid invoice lines; refunds/chargebacks remain manual review.
+ * Requires portal migration 005 and the referral hook. This hook creates idempotent direct and upline commissions from paid invoice lines and records target progress; refunds/chargebacks remain manual review.
  */
 if (!defined('AFFILIATE_PORTAL_CONFIG')) {
     define('AFFILIATE_PORTAL_CONFIG', '/absolute/private/path/to/whmcs-affiliate-portal/config/config.php');
@@ -145,7 +144,7 @@ $syncPaidInvoice = static function (array $vars) use ($config, $prefix, $portalR
                 $currencySkipped++;
                 continue;
             }
-            $commissionId = $accounting->createCommission([
+            $commissionIds = $accounting->createCommissionWithUpline([
                 'affiliate_id'=>(int)$referred['affiliate_id'],
                 'referred_client_id'=>(int)$referred['id'],
                 'service_id'=>$portalServiceId ?: null,
@@ -161,8 +160,33 @@ $syncPaidInvoice = static function (array $vars) use ($config, $prefix, $portalR
                 'fx_provider'=>$fxProvider,
                 'fx_fetched_at'=>$fxFetchedAt,
             ]);
-            if ($commissionId > 0) $created++;
+            $created += count($commissionIds);
         }
+
+        // Update target progress using invoice-scoped idempotency keys.
+        $targetDeltas = [
+            'paid_sales' => 1.0,
+            'new_clients' => ($firstPurchase ? 1.0 : 0.0),
+            'revenue' => array_sum(array_map(static function($line) use ($currency, $fxRate): float {
+                $v=round((float)$line->amount,2);
+                return $currency==='BDT' ? $v : ($currency==='USD' ? round($v*$fxRate,2) : 0.0);
+            }, iterator_to_array($items))),
+        ];
+        foreach ($targetDeltas as $metric=>$delta) {
+            if ($delta<=0) continue;
+            $campaigns=$pdo->prepare('SELECT id,target_value FROM `' . $prefix . 'affiliate_target_campaigns` WHERE metric=? AND status="active" AND starts_at<=NOW() AND ends_at>=NOW()');
+            $campaigns->execute([$metric]);
+            foreach($campaigns->fetchAll(PDO::FETCH_ASSOC) as $campaign) {
+                $eventKey='invoice:'.$invoiceId.':'.$metric.':campaign:'.(int)$campaign['id'].':affiliate:'.(int)$referred['affiliate_id'];
+                $eventInsert=$pdo->prepare('INSERT IGNORE INTO `'.$prefix.'affiliate_target_events` (campaign_id,affiliate_id,event_key,metric_value) VALUES (?,?,?,?)');
+                $eventInsert->execute([(int)$campaign['id'],(int)$referred['affiliate_id'],$eventKey,$delta]);
+                if($eventInsert->rowCount()>0) {
+                    $progress=$pdo->prepare('INSERT INTO `'.$prefix.'affiliate_target_progress` (campaign_id,affiliate_id,progress_value,reward_status) VALUES (?,?,?,"not_earned") ON DUPLICATE KEY UPDATE progress_value=progress_value+VALUES(progress_value),reward_status=IF(progress_value+VALUES(progress_value)>=?,IF(reward_status="paid",reward_status,"earned"),reward_status),achieved_at=IF(progress_value+VALUES(progress_value)>=?,COALESCE(achieved_at,NOW()),achieved_at)');
+                    $progress->execute([(int)$campaign['id'],(int)$referred['affiliate_id'],$delta,(float)$campaign['target_value'],(float)$campaign['target_value']]);
+                }
+            }
+        }
+
         if ($firstPurchase && $created > 0) {
             $pdo->prepare('UPDATE `' . $prefix . 'referred_clients` SET first_purchase_at=COALESCE(first_purchase_at,NOW()) WHERE id=?')->execute([(int)$referred['id']]);
         }
