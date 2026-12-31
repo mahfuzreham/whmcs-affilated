@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 /** Shared bootstrap used by web, installer, cron and CLI entry points. */
 defined('BASE_PATH') || define('BASE_PATH', dirname(__DIR__));
-const APP_NAME = 'WHMCS Affiliate Portal';
+const APP_NAME = 'RN Affiliate Portal';
 const APP_VERSION = '1.2.1';
 const MIN_PHP = '8.2.0';
 foreach (['Logger','Crypto','Db','Migrator','WhmcsClient','AffiliateAccounting','UpdateManager','UpdatePackageVerifier','AdminWorkflow','LandingPage','BrandingAdmin','AdvancedAffiliate'] as $class) {
