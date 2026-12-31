@@ -120,6 +120,9 @@ $syncPaidInvoice = static function (array $vars) use ($config, $prefix, $portalR
                 'expired' => 'expired',
                 default => 'pending',
             };
+            $serviceExistsQuery = $pdo->prepare('SELECT id FROM `' . $prefix . 'client_services` WHERE service_kind=? AND whmcs_service_id=? LIMIT 1');
+            $serviceExistsQuery->execute([$serviceKind,$serviceId]);
+            $isNewActiveService = !$serviceExistsQuery->fetchColumn() && $display === 'active';
             $upsert = $pdo->prepare('INSERT INTO `' . $prefix . 'client_services`
                 (referred_client_id,affiliate_id,whmcs_service_id,service_kind,service_type,whmcs_product_id,service_name,domain_name,registration_date,next_due_date,whmcs_status,display_status,last_synced_at)
                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,NOW())
@@ -128,6 +131,20 @@ $syncPaidInvoice = static function (array $vars) use ($config, $prefix, $portalR
             $serviceLookup = $pdo->prepare('SELECT id FROM `' . $prefix . 'client_services` WHERE service_kind=? AND whmcs_service_id=?');
             $serviceLookup->execute([$serviceKind,$serviceId]);
             $portalServiceId = (int)$serviceLookup->fetchColumn();
+            if ($isNewActiveService) {
+                $activeCampaigns=$pdo->query('SELECT id,target_value FROM `' . $prefix . 'affiliate_target_campaigns` WHERE metric="active_services" AND status="active" AND starts_at<=NOW() AND ends_at>=NOW()')->fetchAll(PDO::FETCH_ASSOC);
+                foreach($activeCampaigns as $campaign) {
+                    $eventKey='active-service:'.$serviceKind.':'.$serviceId.':campaign:'.(int)$campaign['id'].':affiliate:'.(int)$referred['affiliate_id'];
+                    $eventInsert=$pdo->prepare('INSERT IGNORE INTO `'.$prefix.'affiliate_target_events` (campaign_id,affiliate_id,event_key,metric_value) VALUES (?,?,?,1)');
+                    $eventInsert->execute([(int)$campaign['id'],(int)$referred['affiliate_id'],$eventKey]);
+                    if($eventInsert->rowCount()>0) {
+                        $progress=$pdo->prepare('INSERT INTO `'.$prefix.'affiliate_target_progress` (campaign_id,affiliate_id,progress_value,reward_status) VALUES (?,?,1,"not_earned") ON DUPLICATE KEY UPDATE progress_value=progress_value+1');
+                        $progress->execute([(int)$campaign['id'],(int)$referred['affiliate_id']]);
+                        $qualify=$pdo->prepare('UPDATE `'.$prefix.'affiliate_target_progress` SET reward_status=IF(progress_value>=?,IF(reward_status="paid",reward_status,"earned"),reward_status),achieved_at=IF(progress_value>=?,COALESCE(achieved_at,NOW()),achieved_at) WHERE campaign_id=? AND affiliate_id=?');
+                        $qualify->execute([(float)$campaign['target_value'],(float)$campaign['target_value'],(int)$campaign['id'],(int)$referred['affiliate_id']]);
+                    }
+                }
+            }
 
             $sourceAmount = $amount;
             $lineCurrency = $clientCurrency;
