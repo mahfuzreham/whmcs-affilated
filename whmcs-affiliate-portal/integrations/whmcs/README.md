@@ -5,7 +5,7 @@
 3. Ensure the WHMCS PHP user can read that file and the configured DB user can SELECT/INSERT the portal's affiliate tables.
 4. Test an active affiliate referral URL on a WHMCS client-area/cart page, then register a test client. Verify `referral_visits` and `referred_clients`.
 
-The hook validates active affiliate codes, keeps first-touch attribution for 30 days, records at most one visit per browser cookie per 30 minutes, stores an HMAC IP hash rather than raw IP, and never overwrites existing client attribution. Errors are logged in WHMCS Activity Log.
+The advanced hook validates active affiliate codes, retains first-touch and last-touch evidence for the configured attribution window (default 90 days), stores an HMAC visitor/IP identifier rather than a raw IP, and never overwrites existing client attribution. Coupon codes supplied as coupon or promocode URL parameters are retained for attribution. Referral touch history is recorded for audit. Errors are logged in WHMCS Activity Log.
 
 Scope: ClientAreaPage and ClientAreaPageCart capture, plus ClientAdd client attribution. It does not calculate commissions, reconcile invoices/refunds, or synchronize services. Test on staging first; do not enable payouts based on this hook alone.
 
@@ -118,3 +118,10 @@ On staging, verify a USD invoice produces a BDT commission and stores the
 source USD amount and FX snapshot; verify a BDT invoice remains unchanged;
 verify a non-BDT/non-USD invoice is skipped; and verify a stale/unavailable
 rate causes the event to fail safely without creating a commission.
+
+
+## Advanced hybrid attribution (migration 007)
+
+The advanced referral hook in this branch requires migration 007 before deployment. It stores first-touch and last-touch affiliate IDs, the chosen attribution model and coupon reference on newly attributed WHMCS clients. The default commission owner is first-touch; valid coupon attribution takes priority when coupon_attribution_priority is enabled. The attribution window defaults to 90 days and can be changed through the settings table. The visitor identifier is a random first-party cookie transformed with the portal application key before database storage. The hook records referral touch history and keeps the legacy rn_aff_ref cookie for compatibility.
+
+Important: this hook only captures attribution and links a newly created WHMCS client. It does not yet implement parent-level commission splitting or update target/task rewards. Those features must be completed and tested before treating the advanced programme as production-ready. Apply migration 007 on staging first and test first-click, repeat-click, coupon-priority, expired-coupon and duplicate-client scenarios.
