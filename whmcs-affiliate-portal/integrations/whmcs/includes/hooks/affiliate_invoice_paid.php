@@ -77,6 +77,7 @@ $syncPaidInvoice = static function (array $vars) use ($config, $prefix, $portalR
         $firstPurchase = empty($referred['first_purchase_at']);
         $created = 0;
         $currencySkipped = 0;
+        $targetRevenueBdt = 0.0;
 
         foreach ($items as $item) {
             $kind = strtolower((string)$item->type);
@@ -144,6 +145,7 @@ $syncPaidInvoice = static function (array $vars) use ($config, $prefix, $portalR
                 $currencySkipped++;
                 continue;
             }
+            $targetRevenueBdt += $amount;
             $commissionIds = $accounting->createCommissionWithUpline([
                 'affiliate_id'=>(int)$referred['affiliate_id'],
                 'referred_client_id'=>(int)$referred['id'],
@@ -167,10 +169,7 @@ $syncPaidInvoice = static function (array $vars) use ($config, $prefix, $portalR
         $targetDeltas = [
             'paid_sales' => 1.0,
             'new_clients' => ($firstPurchase ? 1.0 : 0.0),
-            'revenue' => array_sum(array_map(static function($line) use ($currency, $fxRate): float {
-                $v=round((float)$line->amount,2);
-                return $currency==='BDT' ? $v : ($currency==='USD' ? round($v*$fxRate,2) : 0.0);
-            }, iterator_to_array($items))),
+            'revenue' => $targetRevenueBdt,
         ];
         foreach ($targetDeltas as $metric=>$delta) {
             if ($delta<=0) continue;
