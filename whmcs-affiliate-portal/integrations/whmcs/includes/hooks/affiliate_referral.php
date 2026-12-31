@@ -86,6 +86,18 @@ $capture = static function() use ($db, $prefix, $config, $secure, $setting): voi
     $touch->execute([$visitorId,$affiliateId,$code,$campaignId ?: null,substr($path,0,500),substr((string)($_GET['utm_source'] ?? ''),0,80) ?: null]);
     $visit = $pdo->prepare('INSERT INTO ' . $prefix . 'referral_visits (affiliate_id,visitor_id,referral_code,campaign_id,ip_hash,user_agent,landing_url) VALUES (?,?,?,?,?,?,?)');
     $visit->execute([$affiliateId,$visitorId,$code,$campaignId ?: null,$ipHash,$ua,substr($path,0,500)]);
+
+    // Count one qualified click per unique visitor per active campaign.
+    $campaigns=$pdo->query('SELECT id,target_value FROM ' . $prefix . 'affiliate_target_campaigns WHERE metric="qualified_clicks" AND status="active" AND starts_at<=NOW() AND ends_at>=NOW()')->fetchAll(PDO::FETCH_ASSOC);
+    foreach($campaigns as $campaign) {
+        $eventKey='click:'.hash('sha256',$visitorId.':'.(int)$campaign['id'].':'.$affiliateId);
+        $event=$pdo->prepare('INSERT IGNORE INTO ' . $prefix . 'affiliate_target_events (campaign_id,affiliate_id,event_key,metric_value) VALUES (?,?,?,1)');
+        $event->execute([(int)$campaign['id'],$affiliateId,$eventKey]);
+        if($event->rowCount()>0) {
+            $progress=$pdo->prepare('INSERT INTO ' . $prefix . 'affiliate_target_progress (campaign_id,affiliate_id,progress_value,reward_status) VALUES (?,?,1,"not_earned") ON DUPLICATE KEY UPDATE progress_value=progress_value+1,reward_status=IF(progress_value+1>=?,IF(reward_status="paid",reward_status,"earned"),reward_status),achieved_at=IF(progress_value+1>=?,COALESCE(achieved_at,NOW()),achieved_at)');
+            $progress->execute([(int)$campaign['id'],$affiliateId,(float)$campaign['target_value'],(float)$campaign['target_value']]);
+        }
+    }
 };
 $attach = static function(array $vars) use ($db, $prefix, $config, $setting): void {
     $clientId = (int)($vars['client_id'] ?? $vars['userid'] ?? $vars['clientid'] ?? 0);
