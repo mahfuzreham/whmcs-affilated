@@ -75,6 +75,7 @@ $syncPaidInvoice = static function (array $vars) use ($config, $prefix, $portalR
         $items = $capsule::table('tblinvoiceitems')->where('invoiceid', $invoiceId)->orderBy('id')->get();
         $accounting = new AffiliateAccounting($pdo, $prefix);
         $firstPurchase = empty($referred['first_purchase_at']);
+        $clientCurrency = $currency;
         $created = 0;
         $currencySkipped = 0;
         $targetRevenueBdt = 0.0;
@@ -129,19 +130,20 @@ $syncPaidInvoice = static function (array $vars) use ($config, $prefix, $portalR
             $portalServiceId = (int)$serviceLookup->fetchColumn();
 
             $sourceAmount = $amount;
+            $lineCurrency = $clientCurrency;
             $fxRate = 1.0;
             $fxProvider = 'WHMCS';
             $fxFetchedAt = date('Y-m-d H:i:s');
-            $sourceCurrency = $currency;
-            if ($currency === 'USD') {
+            $sourceCurrency = $lineCurrency;
+            if ($lineCurrency === 'USD') {
                 require_once $portalRoot . '/app/UsdtRateProvider.php';
                 $rate = (new UsdtRateProvider($portalRoot . '/storage/cache'))->getBdtRate();
                 $fxRate = $rate['rate'];
                 $fxProvider = $rate['provider'];
                 $fxFetchedAt = date('Y-m-d H:i:s', $rate['updated_at']);
                 $amount = round($sourceAmount * $fxRate, 2);
-                $currency = 'BDT';
-            } elseif ($currency !== 'BDT') {
+                $lineCurrency = 'BDT';
+            } elseif ($lineCurrency !== 'BDT') {
                 $currencySkipped++;
                 continue;
             }
