@@ -42,11 +42,22 @@ $setting = static function(PDO $pdo, string $key, string $default) use ($prefix)
     return $value === false || $value === null ? $default : (string)$value;
 };
 $capture = static function() use ($db, $prefix, $config, $secure, $setting): void {
+    $cookieDomain = strtolower(trim($setting($db(), 'tracking_cookie_domain', '.resellnom.com')));
+    $host = strtolower(preg_replace('/:\\d+$/', '', (string)($_SERVER['HTTP_HOST'] ?? '')));
+    $baseCookieDomain = ltrim($cookieDomain, '.');
+    if (!preg_match('/^\\.[a-z0-9.-]+$/', $cookieDomain) || !($host === $baseCookieDomain || str_ends_with($host, '.' . $baseCookieDomain))) {
+        $cookieDomain = '';
+    }
+    $cookieOptions = static function(int $expires) use ($secure, $cookieDomain): array {
+        $options = ['expires'=>$expires,'path'=>'/','secure'=>$secure(),'httponly'=>true,'samesite'=>'Lax'];
+        if ($cookieDomain !== '') $options['domain'] = $cookieDomain;
+        return $options;
+    };
     $code = strtoupper(trim((string)($_GET['ref'] ?? '')));
     $couponCode = strtoupper(trim((string)($_GET['coupon'] ?? $_GET['promocode'] ?? $_POST['promocode'] ?? $_REQUEST['promocode'] ?? '')));
     if ($couponCode !== '' && preg_match('/^[A-Z0-9_-]{3,40}$/', $couponCode)) {
         $days = max(1, min(365, (int)$setting($db(), 'attribution_window_days', '90')));
-        setcookie('rn_aff_coupon', $couponCode, ['expires'=>time()+$days*86400,'path'=>'/','secure'=>$secure(),'httponly'=>true,'samesite'=>'Lax']);
+        setcookie('rn_aff_coupon', $couponCode, $cookieOptions(time()+$days*86400));
         $_COOKIE['rn_aff_coupon'] = $couponCode;
     }
     if ($code === '' || !preg_match('/^[A-Z0-9]{6,32}$/', $code)) return;
@@ -62,10 +73,10 @@ $capture = static function() use ($db, $prefix, $config, $secure, $setting): voi
     $first = strtoupper(trim((string)($_COOKIE['rn_aff_first'] ?? $_COOKIE['rn_aff_ref'] ?? '')));
     if ($first === '' || !preg_match('/^[A-Z0-9]{6,32}$/', $first)) {
         $first = $code;
-        setcookie('rn_aff_first', $first, ['expires'=>$expires,'path'=>'/','secure'=>$secure(),'httponly'=>true,'samesite'=>'Lax']);
+        setcookie('rn_aff_first', $first, $cookieOptions($expires));
     }
-    setcookie('rn_aff_last', $code, ['expires'=>$expires,'path'=>'/','secure'=>$secure(),'httponly'=>true,'samesite'=>'Lax']);
-    setcookie('rn_aff_ref', $first, ['expires'=>$expires,'path'=>'/','secure'=>$secure(),'httponly'=>true,'samesite'=>'Lax']);
+    setcookie('rn_aff_last', $code, $cookieOptions($expires));
+    setcookie('rn_aff_ref', $first, $cookieOptions($expires));
     $_COOKIE['rn_aff_first'] = $first;
     $_COOKIE['rn_aff_last'] = $code;
     $_COOKIE['rn_aff_ref'] = $first;
@@ -73,7 +84,7 @@ $capture = static function() use ($db, $prefix, $config, $secure, $setting): voi
     $visitorToken = (string)($_COOKIE['rn_aff_visitor'] ?? '');
     if (!preg_match('/^[a-f0-9]{64}$/', $visitorToken)) {
         $visitorToken = bin2hex(random_bytes(32));
-        setcookie('rn_aff_visitor', $visitorToken, ['expires'=>$expires,'path'=>'/','secure'=>$secure(),'httponly'=>true,'samesite'=>'Lax']);
+        setcookie('rn_aff_visitor', $visitorToken, $cookieOptions($expires));
         $_COOKIE['rn_aff_visitor'] = $visitorToken;
     }
     $visitorId = hash_hmac('sha256', $visitorToken, (string)$config['app']['key']);
