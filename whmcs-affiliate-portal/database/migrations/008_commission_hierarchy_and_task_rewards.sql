@@ -5,3 +5,17 @@ INSERT INTO `{{prefix}}affiliate_levels` (name,slug,sort_order,first_rate,renewa
 VALUES ('Basic Affiliate','basic',0,NULL,NULL,NULL,0,0,1,1)
 ON DUPLICATE KEY UPDATE name=VALUES(name),is_default=1,is_active=1;
 UPDATE `{{prefix}}affiliates` SET level_id=(SELECT id FROM `{{prefix}}affiliate_levels` WHERE slug='basic' LIMIT 1) WHERE level_id IS NULL;
+
+CREATE TABLE IF NOT EXISTS `{{prefix}}affiliate_target_events` (
+ id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+ campaign_id BIGINT UNSIGNED NOT NULL,
+ affiliate_id INT UNSIGNED NOT NULL,
+ event_key VARCHAR(180) NOT NULL,
+ metric_value DECIMAL(14,2) NOT NULL,
+ created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ PRIMARY KEY(id),
+ UNIQUE KEY uq_target_event(event_key),
+ KEY idx_target_event_campaign(campaign_id,affiliate_id),
+ CONSTRAINT fk_{{prefix}}target_event_campaign FOREIGN KEY(campaign_id) REFERENCES `{{prefix}}affiliate_target_campaigns`(id) ON DELETE CASCADE,
+ CONSTRAINT fk_{{prefix}}target_event_aff FOREIGN KEY(affiliate_id) REFERENCES `{{prefix}}affiliates`(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
