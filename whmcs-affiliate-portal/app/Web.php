@@ -43,7 +43,8 @@ final class Web
                 if ($uri === '/admin/updates') { self::updates($cfg, $admin); return; }
                 if ($uri === '/admin/services') { self::services($cfg, $admin); return; }
                 if ($uri === '/admin/whmcs') { self::whmcs($cfg); return; }
-                if (in_array($uri, ['/admin/advanced-affiliates','/admin/affiliate-levels','/admin/affiliate-coupons','/admin/affiliate-links','/admin/affiliate-targets','/admin/affiliate-tasks'], true)) { AdvancedAffiliate::admin($cfg, $admin, $uri); return; }\n                if ($uri === '/admin/affiliates') { self::affiliates($cfg, $admin); return; }
+                if (in_array($uri, ['/admin/advanced-affiliates','/admin/affiliate-levels','/admin/affiliate-coupons','/admin/affiliate-links','/admin/affiliate-targets','/admin/affiliate-tasks'], true)) { AdvancedAffiliate::admin($cfg, $admin, $uri); return; }
+                if ($uri === '/admin/affiliates') { self::affiliates($cfg, $admin); return; }
                 if ($uri === '/admin/commissions') { self::commissions($cfg, $admin); return; }
                 if ($uri === '/admin/withdrawals') { self::withdrawals($cfg, $admin); return; }
             }
@@ -53,7 +54,8 @@ final class Web
             if ($uri === '/affiliate/logout') { self::affiliateLogout(); return; }
             if (str_starts_with($uri, '/affiliate')) {
                 $affiliate = self::affiliateAuth($cfg);
-                if (in_array($uri, ['/affiliate/links','/affiliate/coupons','/affiliate/team','/affiliate/targets','/affiliate/tasks'], true)) { AdvancedAffiliate::member($cfg, $affiliate, $uri); return; }\n                if ($uri === '/affiliate/dashboard') { self::affiliateDashboard($cfg, $affiliate); return; }
+                if (in_array($uri, ['/affiliate/links','/affiliate/coupons','/affiliate/team','/affiliate/targets','/affiliate/tasks'], true)) { AdvancedAffiliate::member($cfg, $affiliate, $uri); return; }
+                if ($uri === '/affiliate/dashboard') { self::affiliateDashboard($cfg, $affiliate); return; }
             }
 
             http_response_code(404);
@@ -101,7 +103,8 @@ final class Web
         $links = [
             '/admin' => 'Overview',
             '/admin/branding' => 'Branding',
-            '/admin/affiliates' => 'Affiliates',\n            '/admin/advanced-affiliates' => 'Partner tools',
+            '/admin/affiliates' => 'Affiliates',
+            '/admin/advanced-affiliates' => 'Partner tools',
             '/admin/services' => 'Services',
             '/admin/manage' => 'Manage workflows',
             '/admin/commissions' => 'Commissions',
