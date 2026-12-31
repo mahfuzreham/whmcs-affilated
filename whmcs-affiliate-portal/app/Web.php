@@ -28,7 +28,8 @@ final class Web
         date_default_timezone_set($cfg['app']['timezone'] ?? 'Asia/Dhaka');
 
         try {
-            if (preg_match('#^/go/([A-Za-z0-9_-]{3,80})$#', $uri, $m)) { AdvancedAffiliate::redirect($cfg, $m[1]); return; }\n            if ($uri === '/brand.css') { LandingPage::brandCss($cfg); return; }
+            if (preg_match('#^/go/([A-Za-z0-9_-]{3,80})$#', $uri, $m)) { AdvancedAffiliate::redirect($cfg, $m[1]); return; }
+            if ($uri === '/brand.css') { LandingPage::brandCss($cfg); return; }
             if ($uri === '/') { LandingPage::render($cfg); return; }
             if ($uri === '/admin/login') { self::login($cfg); return; }
             if ($uri === '/admin/logout') { self::logout(); return; }
