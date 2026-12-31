@@ -1,13 +1,26 @@
 # ResellNom Advanced Affiliate System
 
-Existing WHMCS affiliate portal upgraded in place.
+Upgrade the existing WHMCS Affiliate Portal in place.
 
-- Unlimited multi-level affiliate tree (admin-configurable maximum depth).
-- Hybrid 90-day attribution: first touch + last touch + coupon evidence.
-- Default hybrid commission policy: 50% first qualifying purchase and 10% renewal, with product/level overrides.
-- Affiliate coupon codes, short links, target campaigns, task rewards and evidence review.
-- WHMCS remains the billing source of truth.
+## Features in this branch
+- Unlimited parent/sub-affiliate hierarchy with cycle protection.
+- Hybrid 90-day first-touch + last-touch + coupon attribution.
+- Direct and upline commissions with configurable level rates.
+- Affiliate coupon attribution and optional commission overrides.
+- Branded short referral links.
+- Target campaigns for qualified clicks, paid sales, new paid customers, revenue and newly active services.
+- Task publishing, evidence submissions and admin reward review.
+- WHMCS InvoicePaid integration with event idempotency and BDT wallet credits.
+- Admin and affiliate portal pages.
 
-Migration 007 introduces the database foundation. It preserves existing affiliate, commission, wallet and withdrawal records. Read docs/ADVANCED-AFFILIATE-GROWTH.md for rollout notes. The new schema is not yet a finished production UI; referral-hook changes, attribution resolution, commission splitting, admin/affiliate screens and staging tests remain follow-up work.
+## Commission defaults
+- First qualifying purchase: 50%.
+- Renewal: 10%.
+- Product and affiliate-level overrides supported.
+- Upline override is defined by each parent's affiliate level; global fallback is `multi_level_parent_rate`.
+- Existing refund-check/hold requirements and manual withdrawal review remain in force.
 
-Do not enable automatic payouts. Keep manual finance approval until refund, chargeback, multi-level split and idempotency tests pass.
+## Install / upgrade
+Apply database migrations 001–008 in order on a staging copy using the portal migration runner. Install the updated WHMCS hooks from `integrations/whmcs/includes/hooks/` using the same private config path. See `docs/ADVANCED-AFFILIATE-GROWTH.md` and the WHMCS integration guide.
+
+This is a draft development branch, not a production deployment. No live database was migrated. Affiliate coupon records currently track attribution and commission override; they do not create WHMCS checkout discounts automatically. Validate all migration, WHMCS event, refund, currency, target and payout paths on staging before merging or deploying.
