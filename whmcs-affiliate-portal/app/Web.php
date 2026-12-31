@@ -514,6 +514,7 @@ final class Web
         $p = self::$prefix;
         $url = Db::getSetting($pdo, $p, 'whmcs_url') ?? '';
         $identifier = Db::getSetting($pdo, $p, 'whmcs_api_identifier') ?? '';
+        $cookieDomain = Db::getSetting($pdo, $p, 'tracking_cookie_domain') ?? '';
         $message = '';
         $error = false;
 
@@ -525,13 +526,18 @@ final class Web
                 $url = WhmcsClient::normalizeUrl((string) ($_POST['url'] ?? '')) ?? '';
                 $identifier = trim((string) ($_POST['identifier'] ?? ''));
                 $secret = (string) ($_POST['secret'] ?? '');
-                if ($url !== '' && $identifier !== '' && $secret !== '') {
+                $cookieDomain = strtolower(trim((string) ($_POST['tracking_cookie_domain'] ?? '')));
+                if ($cookieDomain !== '' && !preg_match('/^\.[a-z0-9-]+(?:\.[a-z0-9-]+)+$/', $cookieDomain)) {
+                    $message = 'Cookie domain must be blank or a parent domain such as .example.com.';
+                    $error = true;
+                } elseif ($url !== '' && $identifier !== '' && $secret !== '') {
                     $client = new WhmcsClient($url, $identifier, $secret);
                     $result = $client->verify();
                     if ($result['connected']) {
                         $pdo->beginTransaction();
                         try {
                             Db::upsertSetting($pdo, $p, 'whmcs_url', $url);
+                            Db::upsertSetting($pdo, $p, 'tracking_cookie_domain', $cookieDomain);
                             Db::upsertSetting($pdo, $p, 'whmcs_api_identifier', $identifier);
                             Db::upsertSetting($pdo, $p, 'whmcs_api_secret', Crypto::encrypt($secret, $cfg['app']['key']), true);
                             Db::upsertSetting($pdo, $p, 'whmcs_status', 'connected');
@@ -554,7 +560,7 @@ final class Web
 
         $body = '<section class="card form-card"><div class="card-heading"><div><span class="eyebrow">API CONFIGURATION</span><h3>Connect your WHMCS installation</h3></div></div><p class="muted">Use a dedicated API role with only the permissions required by the affiliate portal. Your API secret is encrypted before it is stored.</p>';
         if ($message !== '') $body .= '<div class="alert ' . ($error ? 'err' : '') . '">' . h($message) . '</div>';
-        $body .= '<form method="post">' . self::csrf() . '<label>WHMCS system URL<input type="url" name="url" value="' . h($url) . '" placeholder="https://billing.example.com" required></label><label>API Identifier<input name="identifier" value="' . h($identifier) . '" autocomplete="off" required></label><label>API Secret<input type="password" name="secret" autocomplete="new-password" placeholder="Enter secret to verify and save" required></label><button class="btn">Verify and save connection</button></form></section>';
+        $body .= '<form method="post">' . self::csrf() . '<label>WHMCS system URL<input type="url" name="url" value="' . h($url) . '" placeholder="https://billing.example.com" required></label><label>Shared tracking cookie domain (optional)<input name="tracking_cookie_domain" value="' . h($cookieDomain) . '" placeholder=".example.com"><small>Leave blank for host-only cookies. Use a parent domain only when the portal and WHMCS are subdomains of the same domain.</small></label><label>API Identifier<input name="identifier" value="' . h($identifier) . '" autocomplete="off" required></label><label>API Secret<input type="password" name="secret" autocomplete="new-password" placeholder="Enter secret to verify and save" required></label><button class="btn">Verify and save connection</button></form></section>';
         self::page('WHMCS integration', $body, self::nav($admin));
     }
 
