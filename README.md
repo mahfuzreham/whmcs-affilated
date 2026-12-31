@@ -1,4 +1,4 @@
-# ResellNom WHMCS Affiliate Portal
+# RN WHMCS Affiliate Portal
 
 **Version:** 0.0.1 — Advanced Affiliate Growth (pre-release)  
 **PHP:** 8.2+ · **Database:** MySQL 8+ / MariaDB 10.4+ · **Billing:** WHMCS 9.x (staging validation required)
@@ -65,7 +65,7 @@ The cleanup script is CLI-only. Do not expose or run it through a browser. The f
 
 - Confirm portal URL, HTTPS, database prefix and private config path.
 - Confirm WHMCS URL and API credentials/permissions where required by the existing portal setup.
-- Confirm the tracking cookie domain is appropriate for your WHMCS and portal subdomains (default: `.resellnom.com`).
+- Confirm the tracking cookie domain is appropriate for your WHMCS and portal subdomains (default: `.example.com`).
 - Review attribution window (default 90 days), first-touch/last-touch policy and coupon priority.
 - Configure affiliate levels and upline rates before inviting affiliates.
 - Create a test affiliate, parent/child tree, coupon, short link, target and task.
@@ -77,7 +77,7 @@ See [WHMCS hook setup](whmcs-affiliate-portal/integrations/whmcs/README.md) and 
 
 ## Important limitations and release status
 
-- **Pre-release:** v0.0.1 is for staging evaluation. It has not been deployed to ResellNom production and no live database was migrated.
+- **Pre-release:** v0.0.1 is for staging evaluation. It has not been deployed to RN production and no live database was migrated.
 - Validate the exact WHMCS version and event payloads in staging before enabling hooks.
 - Full/partial refund and chargeback reconciliation is not complete for all payment states. Do not release commissions for manual payout until finance review and refund-hold rules are validated.
 - Affiliate coupon records capture attribution and may override commission rates; they do **not** automatically apply a customer discount at WHMCS checkout. Configure a matching WHMCS promotion separately if needed.
