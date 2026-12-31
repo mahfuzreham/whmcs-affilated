@@ -15,6 +15,8 @@ The existing standalone PHP affiliate portal is being extended in place. This br
 - Admin pages: partner overview/level assignment, level management, coupon creation, short-link creation, target campaigns, task publishing and task/target reward review.
 - Affiliate pages: short links, coupons, direct sub-affiliate list/invitation link, active targets and task submission.
 - Short-link redirect at `/go/{slug}`, forwarding the affiliate referral code to the WHMCS landing URL.
+- Shared `.resellnom.com` first-party cookie scope for attribution across the main site, partner portal and WHMCS subdomains.
+- CLI-only 90-day retention cleanup for visitor-level referral visits and attribution touch history; aggregate target progress and finance idempotency records are retained.
 - WHMCS referral hook: first/last touch cookies and history, 90-day visitor identifier, coupon attribution and qualified-click target progress.
 - WHMCS InvoicePaid hook: idempotent direct and upline commissions, coupon commission override, service snapshot, paid-sales/new-customer/revenue/active-service target progress.
 - Target events use unique event keys to avoid double-counting on WHMCS event retries.
@@ -25,7 +27,7 @@ The existing standalone PHP affiliate portal is being extended in place. This br
 - 007: affiliate hierarchy fields, attribution history, coupons, short links, target campaigns/progress and tasks/submissions.
 - 008: per-affiliate invoice-line commission uniqueness for upline splits, task-reward ledger type, default Basic level and idempotent target event ledger.
 
-Use the existing migration runner in a staging copy first. Do not edit a migration after it has been applied; the runner verifies checksums. Apply migrations 001–008 in order.
+Use the existing migration runner in a staging copy first. Do not edit a migration after it has been applied; the runner verifies checksums. Apply migrations 001–008 in order. Schedule `php /path/to/whmcs-affiliate-portal/cron/cleanup-attribution.php` as a daily CLI cron job; do not expose the script through the web server.
 
 ## Important limitations / production gates
 
