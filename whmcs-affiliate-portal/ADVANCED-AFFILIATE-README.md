@@ -1,4 +1,4 @@
-# ResellNom Advanced Affiliate Growth — v0.0.1
+# RN Advanced Affiliate Growth — v0.0.1
 
 **Release channel:** Pre-release / staging only  
 **Portal:** Existing standalone PHP affiliate portal  
@@ -60,7 +60,7 @@ The cleanup command must run only from CLI; do not make it web-accessible. It de
 ## First admin configuration
 
 - Verify portal URL, HTTPS, DB prefix and WHMCS connection.
-- Confirm `tracking_cookie_domain` matches your shared subdomains (default `.resellnom.com`).
+- Confirm `tracking_cookie_domain` matches your shared subdomains (default `.example.com`).
 - Review `attribution_window_days` (default 90), `hybrid_commission_owner` and `coupon_attribution_priority`.
 - Set up affiliate levels and parent/upline rates.
 - Create a test coupon, short link, target campaign and task.
@@ -81,7 +81,7 @@ The cleanup command must run only from CLI; do not make it web-accessible. It de
 
 ## Known limitations — do not skip
 
-- This is a **pre-release**. It has not been deployed to ResellNom production and no live database has been migrated.
+- This is a **pre-release**. It has not been deployed to RN production and no live database has been migrated.
 - Coupon records support referral attribution and commission-rate overrides only. They do not automatically apply discounts in WHMCS checkout; configure a separate WHMCS promotion if a customer discount is intended.
 - Partial refunds, chargebacks and every possible transaction reversal are not fully reconciled automatically. Keep payouts disabled until finance workflows are validated.
 - Services activated later without a paid-invoice event need lifecycle reconciliation; domain lifecycle coverage is limited.
