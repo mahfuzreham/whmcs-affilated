@@ -1,20 +1,49 @@
 # Advanced Affiliate Growth Engine
 
-This release adds the database foundation for the ResellNom Advanced Affiliate System while preserving the existing standalone PHP portal and WHMCS hooks.
+The existing standalone PHP affiliate portal is being extended in place. This branch keeps WHMCS as the billing source of truth and preserves manual payout review.
 
-## Selected programme settings
-- Unlimited affiliate hierarchy depth; admin can set a safety cap.
-- Hybrid 90-day attribution retains first-touch, last-touch and coupon evidence.
-- Default commission owner is first-touch; coupon priority is configurable.
-- Existing default commission rates (50% first qualifying purchase / 10% renewal) remain available, with product and level overrides.
-- WHMCS remains the billing source of truth. Invoice-paid hooks must remain idempotent; refunds and chargebacks must be reconciled before payout.
+## Configured programme
 
-## Migration
-Migration 007 is additive. It creates affiliate levels and hierarchy fields, attribution touch history, affiliate coupons, short links, target campaigns/progress, and task definitions/submissions.
+- Unlimited parent/sub-affiliate hierarchy, with a hard traversal safety ceiling to prevent cycles.
+- Hybrid 90-day attribution: first touch, last touch and coupon evidence are retained. Default commission ownership is first touch; a valid affiliate coupon can take priority.
+- Default direct commission policy remains 50% on the first qualifying purchase and 10% on renewals. Product rules and affiliate-level rates can override these defaults.
+- Upline override commission is configurable per affiliate level; global fallback is controlled by `multi_level_parent_rate`.
+- BDT wallet rewards only. No automatic external bKash/Nagad payout.
 
-Use the existing migration runner after reviewing the staging database. Do not manually re-run a migration after it is recorded in schema_migrations.
+## Implemented in this branch
 
-## Rollout status
-This commit is schema groundwork, not a claim that every dashboard workflow is already enabled. Next steps: update referral capture to 90-day first/last touch and coupon capture; add deterministic attribution and multi-level commission splitting; add admin and affiliate pages; connect invoice/refund hooks to campaign progress; and validate on staging.
+- Admin pages: partner overview/level assignment, level management, coupon creation, short-link creation, target campaigns, task publishing and task/target reward review.
+- Affiliate pages: short links, coupons, direct sub-affiliate list/invitation link, active targets and task submission.
+- Short-link redirect at `/go/{slug}`, forwarding the affiliate referral code to the WHMCS landing URL.
+- WHMCS referral hook: first/last touch cookies and history, 90-day visitor identifier, coupon attribution and qualified-click target progress.
+- WHMCS InvoicePaid hook: idempotent direct and upline commissions, coupon commission override, service snapshot, paid-sales/new-customer/revenue/active-service target progress.
+- Target events use unique event keys to avoid double-counting on WHMCS event retries.
+- Task and target rewards require administrator approval and are credited to the portal wallet ledger; external payout remains manual.
 
-No automatic payout is introduced. Existing manual finance review remains in force.
+## Migrations
+
+- 007: affiliate hierarchy fields, attribution history, coupons, short links, target campaigns/progress and tasks/submissions.
+- 008: per-affiliate invoice-line commission uniqueness for upline splits, task-reward ledger type, default Basic level and idempotent target event ledger.
+
+Use the existing migration runner in a staging copy first. Do not edit a migration after it has been applied; the runner verifies checksums. Apply migrations 001–008 in order.
+
+## Important limitations / production gates
+
+- Affiliate coupons currently provide attribution and optional commission overrides. They do not automatically create or apply a WHMCS promotional discount; configure a matching WHMCS promotion separately if a customer discount is required.
+- The hybrid resolver stores first/last/coupon evidence; the default commission owner is first-touch unless the coupon-priority or last-touch settings are changed.
+- Target progress is event-driven for qualified clicks, paid sales, first paid customers, revenue and newly active services. A service activated later without a paid invoice event must be reconciled by a lifecycle sync before counting.
+- Refund/chargeback and partial-refund reconciliation remains a separate finance gate. Do not pay out commissions that have not passed the existing refund check and hold period.
+- Validate WHMCS hook variables, PHP version, custom tables, migration SQL, duplicate events, parent cycles, coupon expiry, invoice retries, refunds and all admin/member flows on staging before production.
+- No live database migration, live WHMCS hook deployment or automatic payout has been performed by this branch.
+
+## Suggested staging checklist
+
+1. Apply migrations 001–008 to a staging portal database.
+2. Install the referral, paid-invoice and refund hooks using the same private portal config path.
+3. Test a 90-day referral, repeat click from a second partner, coupon-priority attribution and expired coupon.
+4. Test a parent → child → grandchild tree and verify direct/upline commission rates and invoice-line idempotency.
+5. Test one paid invoice with multiple USD invoice lines and verify each line's FX snapshot and BDT amount.
+6. Test click, sales, revenue, new-customer, active-service targets and approve rewards once.
+7. Submit a task, approve/reject it and verify only one wallet-ledger credit.
+8. Test full refund before and after commission release; manually review partial refunds and chargebacks.
+9. Verify manual withdrawal approval and reconciliation before enabling real payouts.
