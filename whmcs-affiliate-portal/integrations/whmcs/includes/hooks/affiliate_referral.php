@@ -94,8 +94,10 @@ $capture = static function() use ($db, $prefix, $config, $secure, $setting): voi
         $event=$pdo->prepare('INSERT IGNORE INTO ' . $prefix . 'affiliate_target_events (campaign_id,affiliate_id,event_key,metric_value) VALUES (?,?,?,1)');
         $event->execute([(int)$campaign['id'],$affiliateId,$eventKey]);
         if($event->rowCount()>0) {
-            $progress=$pdo->prepare('INSERT INTO ' . $prefix . 'affiliate_target_progress (campaign_id,affiliate_id,progress_value,reward_status) VALUES (?,?,1,"not_earned") ON DUPLICATE KEY UPDATE progress_value=progress_value+1,reward_status=IF(progress_value+1>=?,IF(reward_status="paid",reward_status,"earned"),reward_status),achieved_at=IF(progress_value+1>=?,COALESCE(achieved_at,NOW()),achieved_at)');
-            $progress->execute([(int)$campaign['id'],$affiliateId,(float)$campaign['target_value'],(float)$campaign['target_value']]);
+            $progress=$pdo->prepare('INSERT INTO ' . $prefix . 'affiliate_target_progress (campaign_id,affiliate_id,progress_value,reward_status) VALUES (?,?,1,"not_earned") ON DUPLICATE KEY UPDATE progress_value=progress_value+1');
+            $progress->execute([(int)$campaign['id'],$affiliateId]);
+            $qualify=$pdo->prepare('UPDATE ' . $prefix . 'affiliate_target_progress SET reward_status=IF(progress_value>=?,IF(reward_status="paid",reward_status,"earned"),reward_status),achieved_at=IF(progress_value>=?,COALESCE(achieved_at,NOW()),achieved_at) WHERE campaign_id=? AND affiliate_id=?');
+            $qualify->execute([(float)$campaign['target_value'],(float)$campaign['target_value'],(int)$campaign['id'],$affiliateId]);
         }
     }
 };
