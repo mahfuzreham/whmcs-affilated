@@ -20,17 +20,17 @@ final class AdvancedAffiliate
     }
     private static function page(string $title,string $body,string $nav): void {
         header('Content-Type: text/html; charset=utf-8');
-        echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>'.h($title).'</title><link rel="stylesheet" href="/assets/admin.css"><link rel="stylesheet" href="/assets/affiliate.css"></head><body>'.$nav.'<main class="wrap"><div class="page-heading"><div><span class="eyebrow">RESELLNOM ADVANCED AFFILIATE</span><h1>'.h($title).'</h1></div></div>'.$body.'</main></body></html>';
+        echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>'.h($title).'</title><link rel="stylesheet" href="/assets/admin.css"><link rel="stylesheet" href="/assets/affiliate.css"></head><body>'.$nav.'<main class="wrap"><div class="page-heading"><div><span class="eyebrow">RN ADVANCED AFFILIATE</span><h1>'.h($title).'</h1></div></div>'.$body.'</main></body></html>';
     }
     private static function adminNav(string $active): string {
         $links=['/admin/advanced-affiliates'=>'Partners','/admin/affiliate-levels'=>'Levels','/admin/affiliate-coupons'=>'Coupons','/admin/affiliate-links'=>'Short links','/admin/affiliate-targets'=>'Targets','/admin/affiliate-tasks'=>'Tasks'];
-        $out='<header class="top"><a class="brand" href="/admin"><span class="brand-mark">R</span><span>ResellNom <span class="brand-light">Partners</span></span></a><nav>';
+        $out='<header class="top"><a class="brand" href="/admin"><span class="brand-mark">R</span><span>RN <span class="brand-light">Partners</span></span></a><nav>';
         foreach($links as $url=>$label)$out.='<a href="'.$url.'"'.($url===$active?' aria-current="page"':'').'>'.h($label).'</a>';
         $out.='</nav><a class="logout" href="/admin">Main admin</a></header>'; return $out;
     }
     private static function memberNav(string $active): string {
         $links=['/affiliate/dashboard'=>'Overview','/affiliate/links'=>'My links','/affiliate/coupons'=>'My coupons','/affiliate/team'=>'My team','/affiliate/targets'=>'Targets','/affiliate/tasks'=>'Tasks'];
-        $out='<header class="top"><a class="brand" href="/affiliate/dashboard"><span class="brand-mark">R</span><span>ResellNom <span class="brand-light">Partner</span></span></a><nav>';
+        $out='<header class="top"><a class="brand" href="/affiliate/dashboard"><span class="brand-mark">R</span><span>RN <span class="brand-light">Partner</span></span></a><nav>';
         foreach($links as $url=>$label)$out.='<a href="'.$url.'"'.($url===$active?' aria-current="page"':'').'>'.h($label).'</a>';
         $out.='</nav><form method="post" action="/affiliate/logout"><input type="hidden" name="_csrf" value="'.h((string)($_SESSION['affiliate_csrf']??'')).'"><button class="logout">Sign out</button></form></header>'; return $out;
     }
@@ -144,7 +144,7 @@ final class AdvancedAffiliate
             $rr=[];foreach($list as $r)$rr[]=['<code>'.h($r['code']).'</code>',h($r['label']),h($r['full_name']),h($r['discount_value'].' '.$r['discount_type']),(int)$r['used_count'].' / '.h($r['max_uses']??'∞'),h($r['expires_at']??'Never'),h($r['is_active']?'Active':'Disabled')];
             $body.='<section class="card table-card"><h3>Coupons</h3>'.self::tableHtml(['Code','Label','Affiliate','Discount','Uses','Expires','Status'],$rr).'</section>';
         } elseif($uri==='/admin/affiliate-links'){
-            $body.='<section class="card form-card"><h3>Create short referral link</h3><form method="post">'.self::csrf().'<input type="hidden" name="action" value="save_link"><div class="form-grid"><label>Affiliate<select name="affiliate_id" required>'.$opts.'</select></label><label>Short slug<input name="slug" placeholder="summer-hosting" required></label><label>Destination URL<input type="url" name="destination_url" placeholder="https://resellnom.com/hosting" required></label><label>Campaign label<input name="campaign_name"></label></div><button class="btn">Create link</button></form></section>';
+            $body.='<section class="card form-card"><h3>Create short referral link</h3><form method="post">'.self::csrf().'<input type="hidden" name="action" value="save_link"><div class="form-grid"><label>Affiliate<select name="affiliate_id" required>'.$opts.'</select></label><label>Short slug<input name="slug" placeholder="summer-hosting" required></label><label>Destination URL<input type="url" name="destination_url" placeholder="https://example.com/hosting" required></label><label>Campaign label<input name="campaign_name"></label></div><button class="btn">Create link</button></form></section>';
             $list=self::rows($pdo,'SELECT l.slug,l.destination_url,l.campaign_name,l.clicks,l.is_active,a.full_name FROM '.self::table($p,'affiliate_short_links').' l JOIN '.self::table($p,'affiliates').' a ON a.id=l.affiliate_id ORDER BY l.id DESC LIMIT 200');
             $rr=[];foreach($list as $r)$rr[]=['<code>/go/'.h($r['slug']).'</code>',h($r['full_name']),h($r['campaign_name']??'—'),'<a href="'.h($r['destination_url']).'" rel="noopener" target="_blank">Destination</a>',(int)$r['clicks'],h($r['is_active']?'Active':'Disabled')];
             $body.='<section class="card table-card"><h3>Short links</h3>'.self::tableHtml(['Short URL','Affiliate','Campaign','Destination','Clicks','Status'],$rr).'</section>';
