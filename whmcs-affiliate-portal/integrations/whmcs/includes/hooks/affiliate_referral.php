@@ -43,7 +43,7 @@ $setting = static function(PDO $pdo, string $key, string $default) use ($prefix)
 };
 $capture = static function() use ($db, $prefix, $config, $secure, $setting): void {
     $code = strtoupper(trim((string)($_GET['ref'] ?? '')));
-    $couponCode = strtoupper(trim((string)($_GET['coupon'] ?? $_GET['promocode'] ?? '')));
+    $couponCode = strtoupper(trim((string)($_GET['coupon'] ?? $_GET['promocode'] ?? $_POST['promocode'] ?? $_REQUEST['promocode'] ?? '')));
     if ($couponCode !== '' && preg_match('/^[A-Z0-9_-]{3,40}$/', $couponCode)) {
         $days = max(1, min(365, (int)$setting($db(), 'attribution_window_days', '90')));
         setcookie('rn_aff_coupon', $couponCode, ['expires'=>time()+$days*86400,'path'=>'/','secure'=>$secure(),'httponly'=>true,'samesite'=>'Lax']);
@@ -140,6 +140,7 @@ $attach = static function(array $vars) use ($db, $prefix, $config, $setting): vo
         $model = ($priority && $couponAffiliateId > 0) ? 'coupon' : 'hybrid';
         $insert = $pdo->prepare('INSERT INTO ' . $prefix . 'referred_clients (affiliate_id,first_touch_affiliate_id,last_touch_affiliate_id,attribution_model,coupon_id,whmcs_client_id,client_ref,referred_at,first_touch_at,last_touch_at) VALUES (?,?,?,?,?,?,?,NOW(),NOW(),NOW())');
         $insert->execute([$ownerId,$firstId ?: null,$lastId ?: null,$model,$couponId ?: null,$clientId,$ref]);
+        if ($couponId > 0) $pdo->prepare('UPDATE ' . $prefix . 'affiliate_coupons SET used_count=used_count+1 WHERE id=? AND (max_uses IS NULL OR used_count<max_uses)')->execute([$couponId]);
         $pdo->commit();
     } catch (Throwable $e) {
         if ($pdo->inTransaction()) $pdo->rollBack();
