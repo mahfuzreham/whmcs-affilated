@@ -131,7 +131,7 @@ $syncPaidInvoice = static function (array $vars) use ($config, $prefix, $portalR
             $serviceLookup = $pdo->prepare('SELECT id FROM `' . $prefix . 'client_services` WHERE service_kind=? AND whmcs_service_id=?');
             $serviceLookup->execute([$serviceKind,$serviceId]);
             $portalServiceId = (int)$serviceLookup->fetchColumn();
-            if ($isNewActiveService) {
+            if ($display === 'active') {
                 $activeCampaigns=$pdo->query('SELECT id,target_value FROM `' . $prefix . 'affiliate_target_campaigns` WHERE metric="active_services" AND status="active" AND starts_at<=NOW() AND ends_at>=NOW()')->fetchAll(PDO::FETCH_ASSOC);
                 foreach($activeCampaigns as $campaign) {
                     $eventKey='active-service:'.$serviceKind.':'.$serviceId.':campaign:'.(int)$campaign['id'].':affiliate:'.(int)$referred['affiliate_id'];
@@ -195,7 +195,7 @@ $syncPaidInvoice = static function (array $vars) use ($config, $prefix, $portalR
 
         // Update target progress using invoice-scoped idempotency keys.
         $targetDeltas = [
-            'paid_sales' => 1.0,
+            'paid_sales' => ($targetRevenueBdt > 0 ? 1.0 : 0.0),
             'new_clients' => ($firstPurchase ? 1.0 : 0.0),
             'revenue' => $targetRevenueBdt,
         ];
