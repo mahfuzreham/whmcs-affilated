@@ -104,7 +104,7 @@ final class AdvancedAffiliate
                     $st=$pdo->prepare('SELECT p.*,c.reward_amount,c.currency FROM '.self::table($p,'affiliate_target_progress').' p JOIN '.self::table($p,'affiliate_target_campaigns').' c ON c.id=p.campaign_id WHERE p.id=? FOR UPDATE');$st->execute([$progressId]);$pr=$st->fetch(PDO::FETCH_ASSOC);
                     if(!$pr||$pr['reward_status']!=='earned') throw new RuntimeException('Target reward is not awaiting approval.');
                     if((float)$pr['reward_amount']>0){
-                        $ledger=$pdo->prepare('INSERT IGNORE INTO '.self::table($p,'wallet_ledger').' (affiliate_id,entry_type,reference_type,reference_id,amount,currency,idempotency_key,description) VALUES (?,\'adjustment\',\'target_reward\',?,?,?,?,?)');
+                        $ledger=$pdo->prepare('INSERT IGNORE INTO '.self::table($p,'wallet_ledger').' (affiliate_id,entry_type,reference_type,reference_id,amount,currency,idempotency_key,description) VALUES (?,\'target_reward\',\'target_reward\',?,?,?,?,?)');
                         $ledger->execute([(int)$pr['affiliate_id'],$progressId,(float)$pr['reward_amount'],$pr['currency'],'target-reward:'.$progressId,'Approved target campaign reward']);
                     }
                     $pdo->prepare('UPDATE '.self::table($p,'affiliate_target_progress').' SET reward_status="paid" WHERE id=? AND reward_status="earned"')->execute([$progressId]);
@@ -117,7 +117,7 @@ final class AdvancedAffiliate
                     if(!$sub||$sub['status']!=='submitted')throw new RuntimeException('Submission is no longer pending.');
                     $pdo->prepare('UPDATE '.self::table($p,'affiliate_task_submissions').' SET status=?,reviewed_by=?,review_note=?,reviewed_at=NOW() WHERE id=?')->execute([$status,(int)$admin['id'],$note?:null,$id]);
                     if($status==='approved'){
-                        $pdo->prepare('INSERT INTO '.self::table($p,'wallet_ledger').' (affiliate_id,entry_type,reference_type,reference_id,amount,currency,idempotency_key,description) VALUES (?,?,?,?,?,?,?,?)')->execute([(int)$sub['affiliate_id'],'adjustment','task_submission',$id,(float)$sub['reward_amount'],$sub['currency'],'task-reward:'.$id,'Approved affiliate task reward']);
+                        $pdo->prepare('INSERT INTO '.self::table($p,'wallet_ledger').' (affiliate_id,entry_type,reference_type,reference_id,amount,currency,idempotency_key,description) VALUES (?,?,?,?,?,?,?,?)')->execute([(int)$sub['affiliate_id'],'task_reward','task_submission',$id,(float)$sub['reward_amount'],$sub['currency'],'task-reward:'.$id,'Approved affiliate task reward']);
                         $pdo->prepare('UPDATE '.self::table($p,'affiliate_task_submissions').' SET status="paid" WHERE id=?')->execute([$id]);
                     }
                     $pdo->commit();$msg=$status==='approved'?'Task approved and reward credited to wallet.':'Task submission rejected.';
