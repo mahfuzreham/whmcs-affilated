@@ -127,7 +127,7 @@ $attach = static function(array $vars) use ($db, $prefix, $config, $setting): vo
 
         $couponId = 0; $couponAffiliateId = 0;
         if ($couponCode !== '' && preg_match('/^[A-Z0-9_-]{3,40}$/',$couponCode)) {
-            $coupon = $pdo->prepare('SELECT id,affiliate_id FROM ' . $prefix . 'affiliate_coupons WHERE code=? AND is_active=1 AND (starts_at IS NULL OR starts_at<=NOW()) AND (expires_at IS NULL OR expires_at>=NOW()) AND (max_uses IS NULL OR used_count<max_uses) LIMIT 1 FOR UPDATE');
+            $coupon = $pdo->prepare('SELECT c.id,c.affiliate_id FROM ' . $prefix . 'affiliate_coupons c JOIN ' . $prefix . 'affiliates a ON a.id=c.affiliate_id WHERE c.code=? AND c.is_active=1 AND a.status='active' AND (starts_at IS NULL OR starts_at<=NOW()) AND (expires_at IS NULL OR expires_at>=NOW()) AND (max_uses IS NULL OR used_count<max_uses) LIMIT 1 FOR UPDATE');
             $coupon->execute([$couponCode]);
             $row = $coupon->fetch(PDO::FETCH_ASSOC);
             if ($row) { $couponId = (int)$row['id']; $couponAffiliateId = (int)$row['affiliate_id']; }
