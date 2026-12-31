@@ -43,9 +43,9 @@ $setting = static function(PDO $pdo, string $key, string $default) use ($prefix)
 };
 $capture = static function() use ($db, $prefix, $config, $secure, $setting): void {
     $cookieDomain = strtolower(trim($setting($db(), 'tracking_cookie_domain', '')));
-    $host = strtolower(preg_replace('/:\\d+$/', '', (string)($_SERVER['HTTP_HOST'] ?? '')));
+    $host = strtolower(preg_replace('/:\d+$/', '', (string)($_SERVER['HTTP_HOST'] ?? '')));
     $baseCookieDomain = ltrim($cookieDomain, '.');
-    if (!preg_match('/^\\.[a-z0-9.-]+$/', $cookieDomain) || !($host === $baseCookieDomain || str_ends_with($host, '.' . $baseCookieDomain))) {
+    if (!preg_match('/^\.[a-z0-9.-]+$/', $cookieDomain) || !($host === $baseCookieDomain || str_ends_with($host, '.' . $baseCookieDomain))) {
         $cookieDomain = '';
     }
     $cookieOptions = static function(int $expires) use ($secure, $cookieDomain): array {
