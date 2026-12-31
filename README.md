@@ -65,7 +65,7 @@ The cleanup script is CLI-only. Do not expose or run it through a browser. The f
 
 - Confirm portal URL, HTTPS, database prefix and private config path.
 - Confirm WHMCS URL and API credentials/permissions where required by the existing portal setup.
-- Confirm the tracking cookie domain is appropriate for your WHMCS and portal subdomains (default: `.example.com`).
+- Confirm the tracking cookie domain is appropriate for your WHMCS and portal subdomains (default: blank (host-only cookie); set `.example.com` only if all relevant services share that parent domain).
 - Review attribution window (default 90 days), first-touch/last-touch policy and coupon priority.
 - Configure affiliate levels and upline rates before inviting affiliates.
 - Create a test affiliate, parent/child tree, coupon, short link, target and task.
