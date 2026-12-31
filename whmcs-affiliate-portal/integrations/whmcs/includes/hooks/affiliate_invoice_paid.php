@@ -59,7 +59,7 @@ $syncPaidInvoice = static function (array $vars) use ($config, $prefix, $portalR
 
         $client = $capsule::table('tblclients')->where('id', (int)$invoice->userid)->first();
         if (!$client) throw new RuntimeException('WHMCS invoice client was not found.');
-        $ref = $pdo->prepare('SELECT id,affiliate_id,first_purchase_at FROM `' . $prefix . 'referred_clients` WHERE whmcs_client_id=? LIMIT 1');
+        $ref = $pdo->prepare('SELECT id,affiliate_id,first_purchase_at,coupon_id FROM `' . $prefix . 'referred_clients` WHERE whmcs_client_id=? LIMIT 1');
         $ref->execute([(int)$invoice->userid]);
         $referred = $ref->fetch(PDO::FETCH_ASSOC);
         if (!$referred) {
@@ -146,7 +146,14 @@ $syncPaidInvoice = static function (array $vars) use ($config, $prefix, $portalR
                 continue;
             }
             $targetRevenueBdt += $amount;
-            $commissionIds = $accounting->createCommissionWithUpline([
+            $couponRate = null;
+            if (!empty($referred['coupon_id'])) {
+                $couponRateQuery = $pdo->prepare('SELECT commission_rate FROM `' . $prefix . 'affiliate_coupons` WHERE id=? LIMIT 1');
+                $couponRateQuery->execute([(int)$referred['coupon_id']]);
+                $couponRateValue = $couponRateQuery->fetchColumn();
+                if ($couponRateValue !== false && $couponRateValue !== null) $couponRate = (float)$couponRateValue;
+            }
+            $commissionInput = [
                 'affiliate_id'=>(int)$referred['affiliate_id'],
                 'referred_client_id'=>(int)$referred['id'],
                 'service_id'=>$portalServiceId ?: null,
@@ -161,7 +168,9 @@ $syncPaidInvoice = static function (array $vars) use ($config, $prefix, $portalR
                 'fx_rate'=>$fxRate,
                 'fx_provider'=>$fxProvider,
                 'fx_fetched_at'=>$fxFetchedAt,
-            ]);
+            ];
+            if ($couponRate !== null) $commissionInput['rate_override'] = $couponRate;
+            $commissionIds = $accounting->createCommissionWithUpline($commissionInput);
             $created += count($commissionIds);
         }
 
