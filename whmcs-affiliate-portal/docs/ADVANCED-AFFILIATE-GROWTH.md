@@ -15,7 +15,7 @@ The existing standalone PHP affiliate portal is being extended in place. This br
 - Admin pages: partner overview/level assignment, level management, coupon creation, short-link creation, target campaigns, task publishing and task/target reward review.
 - Affiliate pages: short links, coupons, direct sub-affiliate list/invitation link, active targets and task submission.
 - Short-link redirect at `/go/{slug}`, forwarding the affiliate referral code to the WHMCS landing URL.
-- Shared `.example.com` first-party cookie scope for attribution across the main site, partner portal and WHMCS subdomains.
+- Configurable first-party cookie scope; leave blank for host-only cookies or set a shared parent domain such as `.example.com` when all services use its subdomains.
 - CLI-only 90-day retention cleanup for visitor-level referral visits and attribution touch history; aggregate target progress and finance idempotency records are retained.
 - WHMCS referral hook: first/last touch cookies and history, 90-day visitor identifier, coupon attribution and qualified-click target progress.
 - WHMCS InvoicePaid hook: idempotent direct and upline commissions, coupon commission override, service snapshot, paid-sales/new-customer/revenue/active-service target progress.
