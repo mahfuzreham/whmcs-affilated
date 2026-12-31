@@ -28,6 +28,7 @@ final class Web
         date_default_timezone_set($cfg['app']['timezone'] ?? 'Asia/Dhaka');
 
         try {
+            if (preg_match('#^/go/([A-Za-z0-9_-]{3,80})$#', $uri, $m)) { AdvancedAffiliate::redirect($cfg, $m[1]); return; }
             if ($uri === '/brand.css') { LandingPage::brandCss($cfg); return; }
             if ($uri === '/') { LandingPage::render($cfg); return; }
             if ($uri === '/admin/login') { self::login($cfg); return; }
@@ -42,6 +43,7 @@ final class Web
                 if ($uri === '/admin/updates') { self::updates($cfg, $admin); return; }
                 if ($uri === '/admin/services') { self::services($cfg, $admin); return; }
                 if ($uri === '/admin/whmcs') { self::whmcs($cfg); return; }
+                if (in_array($uri, ['/admin/advanced-affiliates','/admin/affiliate-levels','/admin/affiliate-coupons','/admin/affiliate-links','/admin/affiliate-targets','/admin/affiliate-tasks'], true)) { AdvancedAffiliate::admin($cfg, $admin, $uri); return; }
                 if ($uri === '/admin/affiliates') { self::affiliates($cfg, $admin); return; }
                 if ($uri === '/admin/commissions') { self::commissions($cfg, $admin); return; }
                 if ($uri === '/admin/withdrawals') { self::withdrawals($cfg, $admin); return; }
@@ -52,6 +54,7 @@ final class Web
             if ($uri === '/affiliate/logout') { self::affiliateLogout(); return; }
             if (str_starts_with($uri, '/affiliate')) {
                 $affiliate = self::affiliateAuth($cfg);
+                if (in_array($uri, ['/affiliate/links','/affiliate/coupons','/affiliate/team','/affiliate/targets','/affiliate/tasks'], true)) { AdvancedAffiliate::member($cfg, $affiliate, $uri); return; }
                 if ($uri === '/affiliate/dashboard') { self::affiliateDashboard($cfg, $affiliate); return; }
             }
 
@@ -101,6 +104,7 @@ final class Web
             '/admin' => 'Overview',
             '/admin/branding' => 'Branding',
             '/admin/affiliates' => 'Affiliates',
+            '/admin/advanced-affiliates' => 'Partner tools',
             '/admin/services' => 'Services',
             '/admin/manage' => 'Manage workflows',
             '/admin/commissions' => 'Commissions',
@@ -379,9 +383,17 @@ final class Web
                         }
                         if ($code === '') throw new RuntimeException('Could not generate a unique referral code.');
                         $publicRef = 'AF'.strtoupper(bin2hex(random_bytes(5)));
-                        $insert = $pdo->prepare('INSERT INTO `'.self::$prefix.'affiliates` (public_ref,full_name,email,password_hash,phone,referral_code,status) VALUES (?,?,?,?,?,?, "pending")');
+                        $parentCode = strtoupper(trim((string)($_GET['ref'] ?? '')));
+                        $parentId = null;
+                        if ($parentCode !== '' && preg_match('/^[A-Z0-9]{6,32}$/', $parentCode)) {
+                            $parentQuery = $pdo->prepare('SELECT id FROM `'.self::$prefix.'affiliates` WHERE referral_code=? AND status="active" LIMIT 1');
+                            $parentQuery->execute([$parentCode]);
+                            $parentValue = $parentQuery->fetchColumn();
+                            if ($parentValue !== false) $parentId = (int)$parentValue;
+                        }
+                        $insert = $pdo->prepare('INSERT INTO `'.self::$prefix.'affiliates` (public_ref,full_name,email,password_hash,phone,referral_code,parent_affiliate_id,status) VALUES (?,?,?,?,?,?,?, "pending")');
                         try {
-                            $insert->execute([$publicRef,$name,$email,password_hash($password,PASSWORD_DEFAULT),$phone !== '' ? $phone : null,$code]);
+                            $insert->execute([$publicRef,$name,$email,password_hash($password,PASSWORD_DEFAULT),$phone !== '' ? $phone : null,$code,$parentId]);
                             $success = 'Your application has been submitted. An administrator must approve your account before you can sign in.';
                         } catch (PDOException $e) {
                             if ((string)$e->getCode() === '23000') $error = 'This email or referral identity is already registered.';
@@ -502,6 +514,7 @@ final class Web
         $p = self::$prefix;
         $url = Db::getSetting($pdo, $p, 'whmcs_url') ?? '';
         $identifier = Db::getSetting($pdo, $p, 'whmcs_api_identifier') ?? '';
+        $cookieDomain = Db::getSetting($pdo, $p, 'tracking_cookie_domain') ?? '';
         $message = '';
         $error = false;
 
@@ -513,13 +526,18 @@ final class Web
                 $url = WhmcsClient::normalizeUrl((string) ($_POST['url'] ?? '')) ?? '';
                 $identifier = trim((string) ($_POST['identifier'] ?? ''));
                 $secret = (string) ($_POST['secret'] ?? '');
-                if ($url !== '' && $identifier !== '' && $secret !== '') {
+                $cookieDomain = strtolower(trim((string) ($_POST['tracking_cookie_domain'] ?? '')));
+                if ($cookieDomain !== '' && !preg_match('/^\.[a-z0-9-]+(?:\.[a-z0-9-]+)+$/', $cookieDomain)) {
+                    $message = 'Cookie domain must be blank or a parent domain such as .example.com.';
+                    $error = true;
+                } elseif ($url !== '' && $identifier !== '' && $secret !== '') {
                     $client = new WhmcsClient($url, $identifier, $secret);
                     $result = $client->verify();
                     if ($result['connected']) {
                         $pdo->beginTransaction();
                         try {
                             Db::upsertSetting($pdo, $p, 'whmcs_url', $url);
+                            Db::upsertSetting($pdo, $p, 'tracking_cookie_domain', $cookieDomain);
                             Db::upsertSetting($pdo, $p, 'whmcs_api_identifier', $identifier);
                             Db::upsertSetting($pdo, $p, 'whmcs_api_secret', Crypto::encrypt($secret, $cfg['app']['key']), true);
                             Db::upsertSetting($pdo, $p, 'whmcs_status', 'connected');
@@ -542,7 +560,7 @@ final class Web
 
         $body = '<section class="card form-card"><div class="card-heading"><div><span class="eyebrow">API CONFIGURATION</span><h3>Connect your WHMCS installation</h3></div></div><p class="muted">Use a dedicated API role with only the permissions required by the affiliate portal. Your API secret is encrypted before it is stored.</p>';
         if ($message !== '') $body .= '<div class="alert ' . ($error ? 'err' : '') . '">' . h($message) . '</div>';
-        $body .= '<form method="post">' . self::csrf() . '<label>WHMCS system URL<input type="url" name="url" value="' . h($url) . '" placeholder="https://billing.example.com" required></label><label>API Identifier<input name="identifier" value="' . h($identifier) . '" autocomplete="off" required></label><label>API Secret<input type="password" name="secret" autocomplete="new-password" placeholder="Enter secret to verify and save" required></label><button class="btn">Verify and save connection</button></form></section>';
+        $body .= '<form method="post">' . self::csrf() . '<label>WHMCS system URL<input type="url" name="url" value="' . h($url) . '" placeholder="https://billing.example.com" required></label><label>Shared tracking cookie domain (optional)<input name="tracking_cookie_domain" value="' . h($cookieDomain) . '" placeholder=".example.com"><small>Leave blank for host-only cookies. Use a parent domain only when the portal and WHMCS are subdomains of the same domain.</small></label><label>API Identifier<input name="identifier" value="' . h($identifier) . '" autocomplete="off" required></label><label>API Secret<input type="password" name="secret" autocomplete="new-password" placeholder="Enter secret to verify and save" required></label><button class="btn">Verify and save connection</button></form></section>';
         self::page('WHMCS integration', $body, self::nav($admin));
     }
 

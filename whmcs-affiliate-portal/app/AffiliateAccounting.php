@@ -30,7 +30,12 @@ final class AffiliateAccounting
         $rule=$this->pdo->prepare('SELECT first_rate,renewal_rate,hold_days,is_active FROM '.$this->table('product_commission_rules').' WHERE whmcs_product_id=? LIMIT 1');
         $rule->execute([$productId ?: null]); $r=$rule->fetch();
         if($r && !(int)$r['is_active']) return 0;
-        $rate=$r ? ($x['type']==='first_purchase'?$r['first_rate']:$r['renewal_rate']) : null;
+        $rate=array_key_exists('rate_override',$x) ? $x['rate_override'] : ($r ? ($x['type']==='first_purchase'?$r['first_rate']:$r['renewal_rate']) : null);
+        if($rate===null && !empty($x['affiliate_id'])) {
+            $level=$this->pdo->prepare('SELECT l.first_rate,l.renewal_rate FROM '.$this->table('affiliates').' a LEFT JOIN '.$this->table('affiliate_levels').' l ON l.id=a.level_id WHERE a.id=? LIMIT 1');
+            $level->execute([(int)$x['affiliate_id']]); $lv=$level->fetch();
+            if($lv) $rate=$x['type']==='first_purchase'?$lv['first_rate']:$lv['renewal_rate'];
+        }
         if($rate===null) $rate=$this->setting($x['type']==='first_purchase'?'commission_first_rate':'commission_renewal_rate',$x['type']==='first_purchase'?'50':'10');
         $hold=$r && $r['hold_days']!==null ? (int)$r['hold_days'] : (int)$this->setting('commission_hold_days','14');
         $base=round((float)$x['base_amount'],2);
@@ -41,6 +46,42 @@ final class AffiliateAccounting
           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
         $st->execute([(int)$x['affiliate_id'],(int)$x['referred_client_id'],$x['service_id']??null,(int)$x['invoice_id'],(int)$x['invoice_item_id'],$x['type'],$base,$x['source_amount']??$base,$x['source_currency']??$currency,$x['fx_rate']??1,$x['fx_provider']??'WHMCS',$x['fx_fetched_at']??date('Y-m-d H:i:s'),(float)$rate,$amount,$currency,$hold,date('Y-m-d H:i:s',time()+$hold*86400),'on_hold']);
         return (int)$this->pdo->lastInsertId();
+    }
+
+    /**
+     * Create the direct affiliate commission and configured upline overrides.
+     * Upline percentages are applied to the same eligible invoice line base.
+     * The hierarchy is traversed with cycle protection and a hard safety ceiling.
+     */
+    public function createCommissionWithUpline(array $x): array
+    {
+        $directId=(int)($x['affiliate_id']??0);
+        if($directId<1) throw new InvalidArgumentException('Invalid direct affiliate');
+        $created=[];
+        $id=$this->createCommission($x);
+        if($id>0) $created[]=$id;
+        $seen=[$directId=>true];
+        $q=$this->pdo->prepare('SELECT parent_affiliate_id FROM '.$this->table('affiliates').' WHERE id=? LIMIT 1');
+        $q->execute([$directId]); $parent=(int)$q->fetchColumn();
+        $depth=0;
+        while($parent>0 && !isset($seen[$parent]) && $depth<1000) {
+            $seen[$parent]=true; $depth++;
+            $level=$this->pdo->prepare('SELECT a.parent_affiliate_id,a.status,l.parent_override_rate FROM '.$this->table('affiliates').' a LEFT JOIN '.$this->table('affiliate_levels').' l ON l.id=a.level_id WHERE a.id=? LIMIT 1');
+            $level->execute([$parent]); $row=$level->fetch();
+            if(!$row || $row['status']!=='active') break;
+            $rate=$row['parent_override_rate'];
+            if($rate===null) $rate=$this->setting('multi_level_parent_rate','0');
+            if((float)$rate>0) {
+                $parentX=$x;
+                $parentX['affiliate_id']=$parent;
+                $parentX['rate_override']=(float)$rate;
+                $parentCommission=$this->createCommission($parentX);
+                if($parentCommission>0) $created[]=$parentCommission;
+            }
+            $parent=(int)($row['parent_affiliate_id']??0);
+        }
+        if($depth>=1000) throw new DomainException('Affiliate hierarchy exceeded the safety traversal limit.');
+        return $created;
     }
 
     /** Only release after hold expiry AND an external WHMCS refund check was recorded. */
